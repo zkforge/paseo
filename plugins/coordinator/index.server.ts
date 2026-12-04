@@ -1,0 +1,79 @@
+import type { PluginServerContext } from "@getpaseo/plugin/server";
+import {
+  createHostedCoordinatorTools,
+  hostedCoordinatorFor,
+  hostedThreadOf,
+  renderHostedSystemPrompt,
+  wakeCoordinator,
+} from "./server/hosted-coordinator.js";
+import { ProjectStore } from "./server/project-store.js";
+import { createCoordinatorProvider } from "./server/provider.js";
+import { resolveSettings } from "./server/settings.js";
+import { createThreadTools, threadLabels } from "./server/thread-tools.js";
+
+const TURN_EVENTS = {
+  completed: "finished",
+  failed: "errored",
+  canceled: "canceled",
+} as const;
+
+export default function contribute(server: PluginServerContext) {
+  server.registerProvider(createCoordinatorProvider());
+
+  const removers = [
+    // An existing agent labelled coord.role=coordinator becomes a coordinator: it gets the
+    // coordinator instructions and tools. Threads (coord.* labels) get the shared-memory tools and
+    // report_status. Returning nothing leaves every other agent unchanged.
+    server.addHook("agent.open.before", async ({ request }) => {
+      const home = resolveSettings(request.env).home;
+      const coordinator = hostedCoordinatorFor({ ...request, home });
+      if (coordinator) {
+        const rules = await new ProjectStore(home, coordinator.projectKey).readInstructions();
+        return {
+          ...request,
+          appendSystemPrompt: [
+            ...(request.appendSystemPrompt ?? []),
+            renderHostedSystemPrompt(rules),
+          ],
+          tools: [...request.tools, ...createHostedCoordinatorTools({ home, coordinator })],
+        };
+      }
+      const thread = threadLabels(request.labels);
+      if (!thread) return;
+      const tools = createThreadTools({ home, ...thread });
+      return { ...request, tools: [...request.tools, ...tools] };
+    }),
+
+    // Wake a hosted coordinator when one of its threads ends a turn or asks for permission.
+    server.addHook("agent.turn.after", async ({ agent, turnId, outcome }, { paseo }) => {
+      const thread = hostedThreadOf(agent.metadata);
+      if (!thread) return;
+      await wakeCoordinator({
+        home: resolveSettings().home,
+        paseo,
+        thread,
+        threadAgentId: agent.id,
+        event: TURN_EVENTS[outcome.kind],
+        detail:
+          outcome.kind === "failed" ? `The turn failed: ${outcome.error.message}` : { turnId },
+      });
+    }),
+
+    server.addHook("agent.permission.before", async ({ agent, request }, { paseo }) => {
+      const thread = hostedThreadOf(agent.metadata);
+      if (!thread) return;
+      await wakeCoordinator({
+        home: resolveSettings().home,
+        paseo,
+        thread,
+        threadAgentId: agent.id,
+        event: "permission-required",
+        detail: `The thread asks permission for ${request.title ?? request.name}. The user must answer it in the thread.`,
+      });
+    }),
+  ];
+
+  return () => {
+    for (const remove of removers) remove();
+  };
+}
