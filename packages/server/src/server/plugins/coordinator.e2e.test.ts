@@ -439,4 +439,74 @@ test("an existing agent labelled coord.role=coordinator opens threads and is wok
   for (const threadId of threadIds) {
     expect(boardText).toMatch(new RegExp(`\\[${threadId}\\][^\\n]*ready_for_review`));
   }
+
+  // The project screen's RPCs read the same board: the sidebar's project list with its counts,
+  // the thread list, resolving a thread, and editing rules and memory.
+  const { projects } = (await client.invokePluginRpc(
+    "coordinator",
+    "coordinator.projects.list",
+    {},
+  )) as {
+    projects: Array<{
+      key: string;
+      name: string;
+      cwd: string | null;
+      coordinators: Array<{ agentId: string; kind: string }>;
+      counts: Record<string, number>;
+    }>;
+  };
+  expect(projects).toHaveLength(1);
+  const project = projects[0]!;
+  expect(project).toMatchObject({
+    name: "project",
+    cwd: workspace,
+    coordinators: [{ agentId: coordinator.id, kind: "hosted" }],
+    counts: { working: 0, waiting_on_you: 0, ready_for_review: 2, resolved: 0 },
+  });
+
+  const { threads } = (await client.invokePluginRpc("coordinator", "coordinator.board.get", {
+    project: project.key,
+  })) as {
+    threads: Array<{ id: string; agentId: string; status: string; summary: string | null }>;
+  };
+  expect(threads.map((thread) => thread.id).sort()).toEqual([...threadIds].sort());
+  for (const thread of threads) {
+    expect(thread.status).toBe("ready_for_review");
+    expect(children.map((child) => child.id)).toContain(thread.agentId);
+  }
+
+  await client.invokePluginRpc("coordinator", "coordinator.thread.set-resolved", {
+    project: project.key,
+    threadId: threadIds[0],
+    resolved: true,
+  });
+  const afterResolve = (await client.invokePluginRpc(
+    "coordinator",
+    "coordinator.projects.list",
+    {},
+  )) as {
+    projects: Array<{ counts: Record<string, number> }>;
+  };
+  expect(afterResolve.projects[0]!.counts).toMatchObject({ ready_for_review: 1, resolved: 1 });
+
+  await client.invokePluginRpc("coordinator", "coordinator.context.save-instructions", {
+    project: project.key,
+    content: "用中文回复。",
+  });
+  const context = (await client.invokePluginRpc("coordinator", "coordinator.context.get", {
+    project: project.key,
+  })) as { instructions: string; memory: string; memoryHash: string };
+  expect(context.instructions).toBe("用中文回复。");
+  const saved = (await client.invokePluginRpc("coordinator", "coordinator.context.save-memory", {
+    project: project.key,
+    content: "- 用户偏好简短汇报\n",
+    baseHash: context.memoryHash,
+  })) as { ok: boolean };
+  expect(saved.ok).toBe(true);
+  const conflict = (await client.invokePluginRpc("coordinator", "coordinator.context.save-memory", {
+    project: project.key,
+    content: "- stale\n",
+    baseHash: context.memoryHash,
+  })) as { ok: boolean; content: string };
+  expect(conflict).toMatchObject({ ok: false, content: "- 用户偏好简短汇报\n" });
 }, 120_000);

@@ -10,6 +10,24 @@ import { ProjectStore } from "./server/project-store.js";
 import { createCoordinatorProvider } from "./server/provider.js";
 import { resolveSettings } from "./server/settings.js";
 import { createThreadTools, threadLabels } from "./server/thread-tools.js";
+import {
+  handleCreateCoordinator,
+  handleGetBoard,
+  handleGetContext,
+  handleListProjects,
+  handleSaveInstructions,
+  handleSaveMemory,
+  handleSetThreadResolved,
+} from "./server/ui-handlers.js";
+import {
+  createCoordinator,
+  getBoard,
+  getContext,
+  listProjects,
+  saveInstructions,
+  saveMemory,
+  setThreadResolved,
+} from "./shared/ui-rpc.js";
 
 const TURN_EVENTS = {
   completed: "finished",
@@ -20,6 +38,15 @@ const TURN_EVENTS = {
 export default function contribute(server: PluginServerContext) {
   server.registerProvider(createCoordinatorProvider());
 
+  // The project screen, board and context tab (client/).
+  server.handle(listProjects, handleListProjects);
+  server.handle(getBoard, handleGetBoard);
+  server.handle(setThreadResolved, handleSetThreadResolved);
+  server.handle(getContext, handleGetContext);
+  server.handle(saveInstructions, handleSaveInstructions);
+  server.handle(saveMemory, handleSaveMemory);
+  server.handle(createCoordinator, handleCreateCoordinator);
+
   const removers = [
     // An existing agent labelled coord.role=coordinator becomes a coordinator: it gets the
     // coordinator instructions and tools. Threads (coord.* labels) get the shared-memory tools and
@@ -28,7 +55,10 @@ export default function contribute(server: PluginServerContext) {
       const home = resolveSettings(request.env).home;
       const coordinator = hostedCoordinatorFor({ ...request, home });
       if (coordinator) {
-        const rules = await new ProjectStore(home, coordinator.projectKey).readInstructions();
+        const store = new ProjectStore(home, coordinator.projectKey);
+        // Records the project's directory so the project list can name it.
+        await store.ensure(request.cwd);
+        const rules = await store.readInstructions();
         return {
           ...request,
           appendSystemPrompt: [

@@ -1,0 +1,261 @@
+import type { PluginHandlerContext } from "@getpaseo/plugin/server";
+import { readFile, readdir } from "node:fs/promises";
+import path from "node:path";
+import type {
+  CoordinatorSummary,
+  ProjectSummary,
+  ThreadCounts,
+  ThreadRow,
+} from "../shared/ui-rpc.js";
+import { firstParagraph } from "../shared/text.js";
+import { THREAD_LABELS } from "./coordinator-tools.js";
+import { COORDINATOR_ROLE, hostedCoordinatorFor } from "./hosted-coordinator.js";
+import { ProjectStore, projectKeyFor } from "./project-store.js";
+import { resolveSettings } from "./settings.js";
+import { deriveThreadStatus, type LiveAgentState } from "./thread-board.js";
+
+/**
+ * Daemon side of the coordinator's screens: the project list with its counts, one project's
+ * board, the project's rules and memory, and creating a coordinator. Status comes from the same
+ * `deriveThreadStatus` the coordinator's own `list_threads` uses.
+ */
+
+type PaseoApi = PluginHandlerContext["paseo"];
+type AgentSnapshot = Awaited<ReturnType<PaseoApi["agents"]["list"]>>["entries"][number]["agent"];
+
+const API_PROVIDER = "coordinator";
+
+function home(): string {
+  return resolveSettings().home;
+}
+
+async function listAgents(
+  paseo: PaseoApi,
+  labels?: Record<string, string>,
+): Promise<AgentSnapshot[]> {
+  const agents: AgentSnapshot[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 10; page += 1) {
+    const result = await paseo.agents.list({
+      ...(labels ? { filter: { labels } } : {}),
+      page: { limit: 200, ...(cursor ? { cursor } : {}) },
+    });
+    agents.push(...result.entries.map((entry) => entry.agent));
+    if (!result.pageInfo.hasMore || !result.pageInfo.nextCursor) break;
+    cursor = result.pageInfo.nextCursor;
+  }
+  return agents.filter((agent) => !agent.archivedAt);
+}
+
+function liveState(agent: AgentSnapshot | undefined): LiveAgentState | null {
+  if (!agent) return null;
+  return {
+    status: agent.status,
+    pendingPermissions: agent.pendingPermissions.length,
+    ...(agent.lastError ? { lastError: agent.lastError } : {}),
+  };
+}
+
+/** The project a coordinator agent belongs to, or null when the agent is not a coordinator. */
+function coordinatorProject(agent: AgentSnapshot, homeDir: string): string | null {
+  if (agent.provider === API_PROVIDER || agent.provider.startsWith(`${API_PROVIDER}/`)) {
+    return agent.labels[THREAD_LABELS.project] ?? projectKeyFor(agent.cwd);
+  }
+  const hosted = hostedCoordinatorFor({
+    provider: agent.provider,
+    cwd: agent.cwd,
+    home: homeDir,
+    labels: agent.labels,
+  });
+  return hosted?.projectKey ?? null;
+}
+
+function summarize(agent: AgentSnapshot): CoordinatorSummary {
+  return {
+    agentId: agent.id,
+    provider: agent.provider,
+    title: agent.title,
+    status: agent.status,
+    kind: agent.provider.split("/")[0] === API_PROVIDER ? "api" : "hosted",
+  };
+}
+
+async function readProjectFile(dir: string): Promise<{ cwd?: string; name?: string } | null> {
+  try {
+    return JSON.parse(await readFile(path.join(dir, "project.json"), "utf8")) as {
+      cwd?: string;
+      name?: string;
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function boardRows(paseo: PaseoApi, store: ProjectStore): Promise<ThreadRow[]> {
+  const [records, agents] = await Promise.all([
+    store.listThreads(),
+    listAgents(paseo, { [THREAD_LABELS.project]: store.key }).catch(() => []),
+  ]);
+  const byId = new Map(agents.map((agent) => [agent.id, agent]));
+  return records.map((record) => {
+    const agent = byId.get(record.agentId);
+    const { status, reason } = deriveThreadStatus(
+      record,
+      record.resolvedAt ? null : liveState(agent),
+    );
+    const latest = [record.reported?.at, record.lastEvent?.at, agent?.updatedAt, record.updatedAt]
+      .filter((value): value is string => Boolean(value))
+      .sort()
+      .at(-1)!;
+    return {
+      id: record.id,
+      title: record.title,
+      goal: record.goal,
+      agentId: record.agentId,
+      workspaceId: record.workspaceId ?? agent?.workspaceId ?? null,
+      provider: record.provider,
+      status,
+      reason,
+      summary: firstParagraph(record.reported?.summary ?? record.lastEvent?.text),
+      createdAt: record.createdAt,
+      updatedAt: latest,
+    };
+  });
+}
+
+function countRows(rows: ThreadRow[]): ThreadCounts {
+  const counts: ThreadCounts = { working: 0, waiting_on_you: 0, ready_for_review: 0, resolved: 0 };
+  for (const row of rows) counts[row.status] += 1;
+  return counts;
+}
+
+export async function handleListProjects(
+  _input: unknown,
+  { paseo }: PluginHandlerContext,
+): Promise<{ projects: ProjectSummary[] }> {
+  const homeDir = home();
+  const coordinators = new Map<string, AgentSnapshot[]>();
+  for (const agent of await listAgents(paseo)) {
+    const key = coordinatorProject(agent, homeDir);
+    if (!key) continue;
+    coordinators.set(key, [...(coordinators.get(key) ?? []), agent]);
+  }
+
+  let keys: string[] = [];
+  try {
+    keys = await readdir(path.join(homeDir, "projects"));
+  } catch {
+    keys = [];
+  }
+  const allKeys = [...new Set([...keys, ...coordinators.keys()])];
+
+  const projects = await Promise.all(
+    allKeys.map(async (key): Promise<ProjectSummary | null> => {
+      const store = new ProjectStore(homeDir, key);
+      const file = await readProjectFile(store.dir);
+      const agents = coordinators.get(key) ?? [];
+      const rows = await boardRows(paseo, store);
+      // A project with no coordinator left and no thread is leftover state; keep it off the list.
+      if (agents.length === 0 && rows.length === 0) return null;
+      const cwd = file?.cwd ?? agents[0]?.cwd ?? null;
+      const name =
+        file?.name ??
+        (cwd ? path.basename(cwd) : null) ??
+        agents[0]?.labels[THREAD_LABELS.project] ??
+        key;
+      const activity = [
+        ...agents.map((agent) => agent.updatedAt),
+        ...rows.map((row) => row.updatedAt),
+      ]
+        .sort()
+        .at(-1);
+      return {
+        key,
+        name,
+        cwd,
+        coordinators: agents
+          .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          .map(summarize),
+        counts: countRows(rows),
+        lastActivityAt: activity ?? null,
+      };
+    }),
+  );
+  return {
+    projects: projects
+      .filter((project): project is ProjectSummary => project !== null)
+      .sort((a, b) => (b.lastActivityAt ?? "").localeCompare(a.lastActivityAt ?? "")),
+  };
+}
+
+export async function handleGetBoard(
+  input: { project: string },
+  { paseo }: PluginHandlerContext,
+): Promise<{ threads: ThreadRow[] }> {
+  return { threads: await boardRows(paseo, new ProjectStore(home(), input.project)) };
+}
+
+export async function handleSetThreadResolved(input: {
+  project: string;
+  threadId: string;
+  resolved: boolean;
+}): Promise<{ ok: boolean }> {
+  const store = new ProjectStore(home(), input.project);
+  const updated = await store.updateThread(input.threadId, (record) => {
+    if (input.resolved) return { ...record, resolvedAt: new Date().toISOString() };
+    const { resolvedAt: _resolvedAt, ...rest } = record;
+    return rest;
+  });
+  return { ok: updated !== null };
+}
+
+export async function handleGetContext(input: { project: string }) {
+  const store = new ProjectStore(home(), input.project);
+  const [file, instructions, memory] = await Promise.all([
+    readProjectFile(store.dir),
+    store.readInstructions(),
+    store.readMemory(),
+  ]);
+  return {
+    cwd: file?.cwd ?? null,
+    dir: store.dir,
+    instructions,
+    memory: memory.content,
+    memoryHash: memory.hash,
+  };
+}
+
+export async function handleSaveInstructions(input: { project: string; content: string }) {
+  await new ProjectStore(home(), input.project).writeInstructions(input.content);
+  return { ok: true };
+}
+
+export async function handleSaveMemory(input: {
+  project: string;
+  content: string;
+  baseHash: string;
+}) {
+  const result = await new ProjectStore(home(), input.project).writeMemory(
+    input.content,
+    input.baseHash,
+  );
+  return result.ok
+    ? { ok: true as const, hash: result.hash }
+    : { ok: false as const, content: result.current.content, hash: result.current.hash };
+}
+
+export async function handleCreateCoordinator(
+  input: { cwd: string; provider: string },
+  { paseo }: PluginHandlerContext,
+) {
+  const store = ProjectStore.forCwd(home(), input.cwd);
+  await store.ensure(input.cwd);
+  const api = input.provider.split("/")[0] === API_PROVIDER;
+  const handle = await paseo.agents.create({
+    cwd: input.cwd,
+    config: { provider: input.provider },
+    title: "总管",
+    labels: api ? {} : { [THREAD_LABELS.role]: COORDINATOR_ROLE },
+  });
+  return { agentId: handle.id, project: store.key };
+}
