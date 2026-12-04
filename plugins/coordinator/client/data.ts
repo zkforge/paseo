@@ -1,0 +1,53 @@
+import { useRpc } from "@getpaseo/plugin/client";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { getBoard, getContext, listProjects } from "../shared/ui-rpc.js";
+
+/**
+ * Board data is polled: thread records change on disk when a thread reports or finishes, which
+ * no Paseo event announces. Live agent status (running, permission) is read per row from the
+ * client's own agent state, so a row's spinner reacts at once; the poll fills in the rest.
+ */
+const BOARD_POLL_MS = 3_000;
+const PROJECTS_POLL_MS = 8_000;
+
+export const queryKeys = {
+  projects: ["coordinator", "projects"] as const,
+  board: (project: string) => ["coordinator", "board", project] as const,
+  context: (project: string) => ["coordinator", "context", project] as const,
+};
+
+export function useProjectList() {
+  const list = useRpc(listProjects);
+  return useQuery({
+    queryKey: queryKeys.projects,
+    queryFn: () => list({}),
+    refetchInterval: PROJECTS_POLL_MS,
+  });
+}
+
+export function useBoard(project: string) {
+  const get = useRpc(getBoard);
+  return useQuery({
+    queryKey: queryKeys.board(project),
+    queryFn: () => get({ project }),
+    refetchInterval: BOARD_POLL_MS,
+  });
+}
+
+export function useProjectContext(project: string) {
+  const get = useRpc(getContext);
+  return useQuery({
+    queryKey: queryKeys.context(project),
+    queryFn: () => get({ project }),
+  });
+}
+
+/** Refetches the board and the project list, after the user changed a thread. */
+export function useRefreshBoard(project: string) {
+  const client = useQueryClient();
+  return useCallback(() => {
+    void client.invalidateQueries({ queryKey: queryKeys.board(project) });
+    void client.invalidateQueries({ queryKey: queryKeys.projects });
+  }, [client, project]);
+}

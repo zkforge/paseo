@@ -1,4 +1,4 @@
-# Coordinator 总管插件（阶段 1）
+# Coordinator 总管插件
 
 基于 [Paseo](https://github.com/getpaseo/paseo)（Apache-2.0，© Mohamed Boudra）二次开发。本目录是新增代码，没有修改 Paseo 的任何上游文件。
 
@@ -15,8 +15,23 @@
 | 唤醒       | 无需代码                                              | 总管以 Agent 身份创建的子 Agent 默认 `notifyOnFinish`，完成通知作为新消息进入总管队列                                                                                           |
 | 讨论串工具 | `server/thread-tools.ts`                              | `agent.open.before` 钩子给带 `coord.project` 标签的 Agent 加 `read_memory`、`update_memory`、`report_status`                                                                    |
 | 项目存储   | `server/project-store.ts`                             | 自己的目录，默认 `~/.paseo-coordinator/projects/<项目>/`                                                                                                                        |
+| 项目页面   | `index.client.tsx`、`client/`                         | `addScreen` 加项目页，`addSidebarHeaderItem` 在侧边栏列出项目，页面里用宿主的 `AgentChat` 嵌入总管和讨论串的对话                                                                |
+| 页面数据   | `shared/ui-rpc.ts`、`server/ui-handlers.ts`           | 插件 RPC：项目列表和计数、看板、标记已解决、读写规则和记忆、新建总管                                                                                                            |
 
 总管每轮发给模型的内容：系统提示（身份 + 信任规则 + 项目规则）固定在前面，便于缓存；实时看板和变化后的记忆放进本轮新消息里，所以对话记录只追加、不改写。对话超过 `COORDINATOR_MAX_TRANSCRIPT_MESSAGES`（默认 240 条）时从最近的用户轮次重开一段新对话。
+
+## 项目页面
+
+侧边栏顶部多了 **项目**，下面每个有总管的项目一行，右边的橙色数字是"等你处理"的讨论串数。点进去：
+
+- **中间**：跟总管的对话，就是那个 Agent 自己的聊天，权限请求、历史、流式输出都和它的标签页一样。右上角可以在标签页里打开它。
+- **右栏"讨论串"**：搜索框，下面按 等你处理 / 进行中 / 待验收 / 已解决 分组，每行是标题、最新一句进展和时间。已解决默认折叠。点一行，右栏换成这个讨论串自己的对话，可以直接插话，也可以点"已解决"或在工作区打开（看 Diff、终端）；左上角返回列表。
+- **右栏"上下文"**：项目规则 `instructions.md` 和共享记忆 `memory.md`，可以直接编辑。记忆保存时检查版本，总管或讨论串在你编辑期间改过的话会提示你基于最新内容重改。
+- **手机**：顶部两个 Tab，"总管"和"看板"，点讨论串全屏打开。
+
+看板每 3 秒刷新一次，讨论串的运行和权限状态直接读 App 里的 Agent 状态，所以转圈和"等你批准"是即时的。还没有总管时，页面会让你选项目目录和总管用的模型（Claude Code、Codex 或 Claude API）来启动一个。
+
+第一次打开时 Paseo 会问是否允许这个插件在 App 里运行代码，点允许。
 
 ## P0 功能对照
 
@@ -100,7 +115,7 @@ npm run cli -- plugin ls          # 应看到 coordinator，状态 running
 npm run dev:app                    # 打开 http://localhost:8081
 ```
 
-在 App 里新建 Agent，provider 选 **Coordinator**，工作目录选你的项目，然后说一句话，比如"并行调研 A 和 B，各开一个讨论串，完成后汇总"。你会看到总管开出两个子 Agent，它们跑完后总管自动收到通知并给出汇总。
+在 App 侧边栏点 **项目**，选项目目录和总管模型后启动（也可以像以前一样新建 Agent，provider 选 **Coordinator**），然后说一句话，比如"并行调研 A 和 B，各开一个讨论串，完成后汇总"。你会看到总管开出两个子 Agent，它们跑完后总管自动收到通知并给出汇总。
 
 改了插件代码后：`npm run cli -- plugin reload coordinator`。
 
@@ -112,6 +127,9 @@ cd plugins && npx vitest run coordinator
 
 # 端到端：进程内真实 daemon + 本插件 + 假的 claude/codex Agent + 脚本化的模型服务，不花 API 费用
 cd packages/server && npx vitest run src/server/plugins/coordinator.e2e.test.ts
+
+# 浏览器：真实 daemon + Expo Web + 假的 mock Agent，点侧边栏、看板、打开讨论串、改规则、手机尺寸
+cd packages/app && npx playwright test e2e/browser/plugin-coordinator.spec.ts --trace off
 ```
 
 端到端测试有两个，第二个验证现有 Agent 当总管：打了 `coord.role=coordinator` 的 Claude Code 拿到总管提示和工具 → 以它的身份调用 create_thread 开出 Claude 和 Codex 两个讨论串（简报带用户最近一条原话）→ 两个讨论串完成后插件给它发 `<coordinator-event>` 唤醒 → 看板显示两个都是 ready_for_review。
@@ -120,6 +138,5 @@ cd packages/server && npx vitest run src/server/plugins/coordinator.e2e.test.ts
 
 ## 还没做（后续阶段）
 
-- 项目页和看板 UI（侧边栏视图 + 嵌入总管聊天）
 - 滚动摘要 summary.md 和"总管定期换新"
 - 人离开时攒消息、仅需人介入时推送、决策卡片
