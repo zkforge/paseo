@@ -1,0 +1,303 @@
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { expect, onTestFinished, test } from "vitest";
+import { DaemonClient } from "../test-utils/daemon-client.js";
+import { createTestAgentClients } from "../test-utils/fake-agent-client.js";
+import { createTestPaseoDaemon } from "../test-utils/paseo-daemon.js";
+
+// The coordinator plugin from this repository's plugins/ directory, installed as a directory
+// source. Its Claude API calls go to a scripted model below; the threads it opens run on the
+// fake claude and codex clients, so the test spends no API money.
+const PLUGIN_DIRECTORY = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../../../plugins/coordinator",
+);
+
+interface MessagesRequest {
+  messages: Array<{ role: string; content: string | Array<Record<string, unknown>> }>;
+  tools: Array<{ name: string }>;
+}
+
+function textOf(message: MessagesRequest["messages"][number]): string {
+  if (typeof message.content === "string") return message.content;
+  return message.content
+    .map((block) => (block.type === "text" ? String(block.text) : ""))
+    .join("\n");
+}
+
+/**
+ * A stand-in for Claude: on the user's request it opens two threads in parallel, acknowledges,
+ * and once notifications for both threads have arrived it writes the summary.
+ */
+function scriptedReply(request: MessagesRequest): Record<string, unknown> {
+  const last = request.messages.at(-1)!;
+  const lastBlocks = typeof last.content === "string" ? [] : last.content;
+  if (lastBlocks.some((block) => block.type === "tool_result")) {
+    return {
+      content: [{ type: "text", text: "已开两个讨论串，完成后汇报。" }],
+      stop_reason: "end_turn",
+    };
+  }
+  const text = textOf(last);
+  if (text.includes('trust="principal"')) {
+    return {
+      content: [
+        {
+          type: "tool_use",
+          id: "toolu_a",
+          name: "create_thread",
+          input: {
+            title: "调研 A",
+            goal: "Summarize option A in one paragraph.",
+            provider: "claude",
+            cite_message_ids: ["u1"],
+          },
+        },
+        {
+          type: "tool_use",
+          id: "toolu_b",
+          name: "create_thread",
+          input: {
+            title: "调研 B",
+            goal: "Summarize option B in one paragraph.",
+            provider: "codex",
+            isolation: "local",
+            cite_message_ids: ["u1"],
+          },
+        },
+      ],
+      stop_reason: "tool_use",
+    };
+  }
+  const finished = new Set<string>();
+  for (const message of request.messages) {
+    for (const match of textOf(message).matchAll(/event="finished" thread="([^"]+)"/g)) {
+      finished.add(match[1]!);
+    }
+  }
+  return {
+    content: [
+      {
+        type: "text",
+        text:
+          finished.size >= 2
+            ? `汇总：${finished.size} 个讨论串都完成了。`
+            : "收到，等另一个讨论串。",
+      },
+    ],
+    stop_reason: "end_turn",
+  };
+}
+
+async function readBody(request: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function startScriptedModel(): Promise<{
+  server: Server;
+  url: string;
+  requests: MessagesRequest[];
+}> {
+  const requests: MessagesRequest[] = [];
+  const server = createServer(async (request, response) => {
+    const body = JSON.parse(await readBody(request)) as MessagesRequest;
+    requests.push(body);
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(
+      JSON.stringify({
+        id: `msg_${requests.length}`,
+        type: "message",
+        role: "assistant",
+        usage: { input_tokens: 10, output_tokens: 5 },
+        ...scriptedReply(body),
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return { server, url: `http://127.0.0.1:${port}`, requests };
+}
+
+async function waitFor<T>(read: () => Promise<T | undefined>, timeoutMs: number): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await read();
+    if (value !== undefined) return value;
+    if (Date.now() > deadline) throw new Error("Timed out waiting for condition");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+test("one request opens two parallel threads and their completion wakes the coordinator to report", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "coordinator-e2e-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const workspace = path.join(root, "project");
+  await mkdir(workspace, { recursive: true });
+  const coordinatorHome = path.join(root, "coordinator-home");
+
+  const model = await startScriptedModel();
+  onTestFinished(() => new Promise<void>((resolve) => model.server.close(() => resolve())));
+
+  // The plugin process inherits the daemon's environment.
+  const savedEnv = { ...process.env };
+  onTestFinished(() => {
+    process.env = savedEnv;
+  });
+  process.env.ANTHROPIC_API_KEY = "test-key";
+  process.env.ANTHROPIC_BASE_URL = model.url;
+  process.env.COORDINATOR_HOME = coordinatorHome;
+
+  const childPrompts: string[] = [];
+  const daemon = await createTestPaseoDaemon({
+    agentClients: createTestAgentClients({
+      onStartTurn: (prompt) => {
+        childPrompts.push(typeof prompt === "string" ? prompt : JSON.stringify(prompt));
+      },
+    }),
+    paseoHomeRoot: path.join(root, "daemon"),
+    staticDir: path.join(root, "static"),
+    mcpEnabled: true,
+    pluginsEnabled: true,
+    plugins: {
+      coordinator: { source: "directory", path: PLUGIN_DIRECTORY, enabled: true },
+    },
+  });
+  const client = new DaemonClient({
+    url: `ws://127.0.0.1:${daemon.port}/ws`,
+    appVersion: "0.19.1",
+  });
+  onTestFinished(async () => {
+    await client.close();
+    await daemon.close();
+  });
+  await client.connect();
+  await client.fetchAgents({ subscribe: {} });
+
+  const userRequest = "帮我并行调研方案 A 和方案 B，各开一个讨论串。";
+  const coordinator = await client.createAgent({
+    provider: "coordinator",
+    model: "claude-opus-5-5",
+    cwd: workspace,
+    title: "总管",
+  });
+  await client.sendMessage(coordinator.id, userRequest);
+
+  // Two children appear under the coordinator, one per provider, tagged with the project.
+  const children = await waitFor(async () => {
+    const { entries } = await client.fetchAgents();
+    const found = entries
+      .map((entry) => entry.agent)
+      .filter((agent) => agent.labels["paseo.parent-agent-id"] === coordinator.id);
+    return found.length === 2 ? found : undefined;
+  }, 30_000);
+  expect(children.map((child) => child.provider).sort()).toEqual(["claude", "codex"]);
+  for (const child of children) {
+    expect(child.labels["coord.role"]).toBe("thread");
+    expect(child.labels["coord.project"]).toMatch(/^project-/);
+  }
+
+  // Both finish; Paseo's notifications wake the coordinator, which then writes the summary.
+  const summary = await waitFor(async () => {
+    const timeline = await client.fetchAgentTimeline(coordinator.id, {
+      direction: "tail",
+      limit: 0,
+      projection: "canonical",
+    });
+    const text = JSON.stringify(timeline.entries);
+    return text.includes("汇总：2 个讨论串都完成了。") ? text : undefined;
+  }, 60_000);
+  expect(summary).toContain("已开两个讨论串");
+
+  // The wake-up turns carried Paseo's finish notifications as relay messages.
+  const notified = model.requests.flatMap((request) => request.messages.map(textOf));
+  expect(notified.some((text) => text.includes('kind="agent-notification"'))).toBe(true);
+  expect(notified.some((text) => text.includes('trust="relay"'))).toBe(true);
+
+  // Each brief carried the user's words verbatim, inside a <cited> block.
+  const briefs = childPrompts.filter((prompt) => prompt.includes("## Goal"));
+  expect(briefs).toHaveLength(2);
+  for (const brief of briefs) {
+    expect(brief).toContain('<cited author="user" id="u1">');
+    expect(brief).toContain(userRequest);
+  }
+
+  // Each thread has a record on disk, updated by the finish notification.
+  const projectDirs = await readdir(path.join(coordinatorHome, "projects"));
+  expect(projectDirs).toHaveLength(1);
+  const threadFiles = await readdir(
+    path.join(coordinatorHome, "projects", projectDirs[0]!, "threads"),
+  );
+  expect(threadFiles).toHaveLength(2);
+  for (const file of threadFiles) {
+    const record = JSON.parse(
+      await readFile(
+        path.join(coordinatorHome, "projects", projectDirs[0]!, "threads", file),
+        "utf8",
+      ),
+    ) as { lastEvent?: { event: string } };
+    expect(record.lastEvent?.event).toBe("finished");
+  }
+
+  // Threads get the shared-memory tools and report_status over Paseo's MCP; the coordinator
+  // does not. Memory writes are compare-and-swap on the hash.
+  async function mcpAs(agentId: string): Promise<Client> {
+    const mcp = new Client({ name: "coordinator-e2e", version: "1" });
+    await mcp.connect(
+      new StreamableHTTPClientTransport(
+        new URL(`http://127.0.0.1:${daemon.port}/mcp/agents?callerAgentId=${agentId}`),
+      ),
+    );
+    onTestFinished(() => mcp.close());
+    return mcp;
+  }
+  const threadMcp = await mcpAs(children[0]!.id);
+  const threadTools = (await threadMcp.listTools()).tools.map((tool) => tool.name);
+  expect(threadTools).toEqual(
+    expect.arrayContaining(["read_memory", "update_memory", "report_status"]),
+  );
+  const coordinatorTools = (await (await mcpAs(coordinator.id)).listTools()).tools.map(
+    (tool) => tool.name,
+  );
+  expect(coordinatorTools).not.toContain("report_status");
+
+  const read = (await threadMcp.callTool({ name: "read_memory", arguments: {} })) as {
+    structuredContent: { hash: string };
+  };
+  const written = await threadMcp.callTool({
+    name: "update_memory",
+    arguments: { content: "# Memory\n- A wins\n", base_hash: read.structuredContent.hash },
+  });
+  expect(written.isError).toBeFalsy();
+  const stale = await threadMcp.callTool({
+    name: "update_memory",
+    arguments: { content: "# Memory\n- B wins\n", base_hash: read.structuredContent.hash },
+  });
+  expect(stale.isError).toBe(true);
+  expect(
+    await readFile(path.join(coordinatorHome, "projects", projectDirs[0]!, "memory.md"), "utf8"),
+  ).toBe("# Memory\n- A wins\n");
+
+  await threadMcp.callTool({
+    name: "report_status",
+    arguments: { status: "needs_input", summary: "Need the budget figure" },
+  });
+  const threadId = children[0]!.labels["coord.thread"]!;
+  const reported = JSON.parse(
+    await readFile(
+      path.join(coordinatorHome, "projects", projectDirs[0]!, "threads", `${threadId}.json`),
+      "utf8",
+    ),
+  ) as { reported?: { status: string; summary: string } };
+  expect(reported.reported).toMatchObject({
+    status: "needs_input",
+    summary: "Need the budget figure",
+  });
+}, 120_000);
