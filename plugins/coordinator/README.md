@@ -33,13 +33,39 @@
 
 总管有两个模式。`Orchestrate`（默认）只给讨论串开到 moderate 级别的模式，权限请求会回到你这里；`Autonomous` 可以开任何有人值守的模式。这是 Paseo 的"模式上限"规则决定的：Agent 只能创建不比自己权限高的子 Agent。
 
+## 用现有 Agent 当总管
+
+总管不一定要用插件自带的 Claude API 循环。任何 Paseo 已支持的 Agent（Claude Code、Codex、OpenCode 等）打上标签 `coord.role=coordinator` 就会变成总管，用的是那个 Agent 自己的模型和你已登录的 CLI 订阅，**不需要 `ANTHROPIC_API_KEY`**。
+
+```bash
+# 新开一个 Claude Code 总管（换成 codex、opencode 等也行）
+npm run cli -- run --provider claude --label coord.role=coordinator "并行调研 A 和 B，各开一个讨论串，完成后汇总"
+
+# 或者把已有的 Agent 变成总管，然后重开它让插件注入
+npm run cli -- agent update <agent-id> --label coord.role=coordinator
+npm run cli -- agent reload <agent-id>
+```
+
+两个可选标签：`coord.project=<名字>` 让几个总管共用一个项目（默认按工作目录区分），`coord.mode=autonomous` 让它能给讨论串开更高的权限模式。
+
+| 能力         | 自带 API 循环（provider 选 Coordinator） | 现有 Agent（`coord.role=coordinator`）                                                                              |
+| ------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 模型         | Claude API，需要 API key                 | 那个 Agent 自己的模型和登录                                                                                         |
+| 总管提示     | 插件自己的系统提示                       | `agent.open.before` 的 `appendSystemPrompt` 追加                                                                    |
+| 总管工具     | 插件内部调用                             | `agent.open.before` 给它加同名的插件工具（create_thread 等），走 Paseo 的 MCP                                       |
+| 开串         | 经 Paseo MCP，以总管身份                 | 经插件的 Paseo API，`parent` 设为总管，并在子 Agent 的 metadata 里记下 `coordinator.thread`                         |
+| 唤醒         | Paseo 自带的完成通知                     | 插件的 `agent.turn.after` / `agent.permission.before` 钩子给总管发一条 `<coordinator-event>` 消息，排在当前一轮之后 |
+| 引用用户原话 | `cite_message_ids: ["u1"]`               | `cite_message_ids: ["latest"]`，从总管的时间线取用户最近一条消息原文                                                |
+
+限制：Paseo 的 ACP 适配器不把系统指令传给 ACP 类 Provider，这类 Agent 当总管时收不到总管提示（工具仍然有）；Codex 需要 0.121.0 及以上才能更新指令。总管给讨论串开的权限模式不会超过它自己当前的模式。
+
 ## 配置
 
 都从启动 Paseo daemon 的环境变量里读：
 
 | 变量                                  | 默认值                      | 作用                                             |
 | ------------------------------------- | --------------------------- | ------------------------------------------------ |
-| `ANTHROPIC_API_KEY`                   | 必填                        | Claude API 密钥                                  |
+| `ANTHROPIC_API_KEY`                   | 自带循环必填                | Claude API 密钥；用现有 Agent 当总管时不需要     |
 | `ANTHROPIC_BASE_URL`                  | `https://api.anthropic.com` | 改成代理或测试用的模型服务                       |
 | `COORDINATOR_HOME`                    | `~/.paseo-coordinator`      | 规则、记忆、讨论串记录、总管对话的存放位置       |
 | `COORDINATOR_EFFORT`                  | `high`                      | low / medium / high / xhigh / max                |
@@ -88,7 +114,9 @@ cd plugins && npx vitest run coordinator
 cd packages/server && npx vitest run src/server/plugins/coordinator.e2e.test.ts
 ```
 
-端到端测试验证的闭环：用户一句话 → 总管并行开出 Claude 和 Codex 两个讨论串（标签和父子关系正确，简报里带用户原话）→ 两个讨论串完成 → Paseo 的完成通知以 relay 消息唤醒总管 → 总管输出汇总；另外验证讨论串通过 MCP 拿到记忆和 report_status 工具、过期哈希的记忆写入被拒绝。
+端到端测试有两个，第二个验证现有 Agent 当总管：打了 `coord.role=coordinator` 的 Claude Code 拿到总管提示和工具 → 以它的身份调用 create_thread 开出 Claude 和 Codex 两个讨论串（简报带用户最近一条原话）→ 两个讨论串完成后插件给它发 `<coordinator-event>` 唤醒 → 看板显示两个都是 ready_for_review。
+
+第一个测试验证的闭环：用户一句话 → 总管并行开出 Claude 和 Codex 两个讨论串（标签和父子关系正确，简报里带用户原话）→ 两个讨论串完成 → Paseo 的完成通知以 relay 消息唤醒总管 → 总管输出汇总；另外验证讨论串通过 MCP 拿到记忆和 report_status 工具、过期哈希的记忆写入被拒绝。
 
 ## 还没做（后续阶段）
 

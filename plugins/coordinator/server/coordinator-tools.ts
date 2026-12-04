@@ -22,6 +22,13 @@ export interface ToolContext {
   mode: CoordinatorMode;
   /** The user's messages by the id the model sees (u1, u2, …), for verbatim citation. */
   userMessages: ReadonlyMap<string, string>;
+  /**
+   * Looks up a citation id `userMessages` does not hold. A coordinator on an existing agent has no
+   * u-ids; it cites "latest", which this reads from its own timeline.
+   */
+  resolveCitation?: (id: string) => Promise<string | undefined>;
+  /** The highest child mode rank Paseo allows this coordinator, when lower than its mode's cap. */
+  modeCeiling?: number;
 }
 
 export interface ToolOutcome {
@@ -40,7 +47,7 @@ interface CoordinatorTool<Schema extends z.ZodType> {
 }
 
 /** A tool with its input type erased, so tools of different shapes share one registry. */
-interface RegisteredTool {
+export interface RegisteredTool {
   name: string;
   description: string;
   input: z.ZodType;
@@ -70,15 +77,25 @@ function newThreadId(): string {
   return `t${Date.now().toString(36).slice(-4)}${randomBytes(2).toString("hex")}`;
 }
 
-function citeMessages(ids: readonly string[] | undefined, context: ToolContext): CitedMessage[] {
-  return (ids ?? []).map((id) => {
-    const text = context.userMessages.get(id);
+async function citeMessages(
+  ids: readonly string[] | undefined,
+  context: ToolContext,
+): Promise<CitedMessage[]> {
+  const cited: CitedMessage[] = [];
+  for (const id of ids ?? []) {
+    const text = context.userMessages.get(id) ?? (await context.resolveCitation?.(id));
     if (text === undefined) throw new Error(`Unknown user message id: ${id}`);
-    return { id, text };
-  });
+    cited.push({ id, text });
+  }
+  return cited;
 }
 
-const MODE_RANK: Record<string, number> = { planning: 1, safe: 2, moderate: 3, dangerous: 4 };
+export const MODE_RANK: Record<string, number> = {
+  planning: 1,
+  safe: 2,
+  moderate: 3,
+  dangerous: 4,
+};
 
 interface ProviderModeSummary {
   id: string;
@@ -94,8 +111,10 @@ interface ProviderModeSummary {
 export function pickChildMode(
   modes: readonly ProviderModeSummary[],
   coordinatorMode: CoordinatorMode,
+  limit?: number,
 ): string | undefined {
-  const ceiling = coordinatorMode === "autonomous" ? MODE_RANK.dangerous! : MODE_RANK.moderate!;
+  const cap = coordinatorMode === "autonomous" ? MODE_RANK.dangerous! : MODE_RANK.moderate!;
+  const ceiling = limit === undefined ? cap : Math.min(cap, limit);
   const candidates = modes
     .filter((mode) => mode.isUnattended !== true)
     .map((mode) => ({ id: mode.id, rank: MODE_RANK[mode.colorTier ?? ""] ?? 0 }))
@@ -123,7 +142,7 @@ async function resolveMode(
   const inspected = (await paseo.call("inspect_provider", { provider, cwd: context.cwd })) as {
     modes?: ProviderModeSummary[] | null;
   };
-  return pickChildMode(inspected.modes ?? [], context.mode);
+  return pickChildMode(inspected.modes ?? [], context.mode, context.modeCeiling);
 }
 
 const createThread = defineTool({
@@ -160,7 +179,7 @@ const createThread = defineTool({
   async run(input, context) {
     const paseo = requirePaseo(context);
     const threadId = newThreadId();
-    const cited = citeMessages(input.cite_message_ids, context);
+    const cited = await citeMessages(input.cite_message_ids, context);
     const providerModel = await resolveProviderModel(paseo, input.provider);
     const providerId = providerModel.split("/")[0]!;
     const modeId = input.mode ?? (await resolveMode(paseo, providerId, context));
@@ -242,7 +261,7 @@ const sendToThread = defineTool({
   async run(input, context) {
     const paseo = requirePaseo(context);
     const record = await requireThread(context, input.thread_id);
-    const cited = citeMessages(input.cite_message_ids, context);
+    const cited = await citeMessages(input.cite_message_ids, context);
     const prompt = [
       ...cited.map(
         (message) => `<cited author="user" id="${message.id}">\n${message.text}\n</cited>`,
@@ -365,7 +384,7 @@ const updateRules = defineTool({
   },
 });
 
-const TOOLS: RegisteredTool[] = [
+export const COORDINATOR_TOOLS: readonly RegisteredTool[] = [
   createThread,
   sendToThread,
   listThreads,
@@ -381,7 +400,7 @@ function toInputSchema(schema: z.ZodType): Record<string, unknown> {
   return json;
 }
 
-export const COORDINATOR_TOOL_DEFINITIONS: ToolDefinition[] = TOOLS.map((tool) => ({
+export const COORDINATOR_TOOL_DEFINITIONS: ToolDefinition[] = COORDINATOR_TOOLS.map((tool) => ({
   name: tool.name,
   description: tool.description,
   input_schema: toInputSchema(tool.input),
@@ -392,7 +411,7 @@ export async function runCoordinatorTool(
   rawInput: unknown,
   context: ToolContext,
 ): Promise<ToolOutcome> {
-  const tool = TOOLS.find((candidate) => candidate.name === name);
+  const tool = COORDINATOR_TOOLS.find((candidate) => candidate.name === name);
   if (!tool)
     return { content: `Unknown tool: ${name}`, isError: true, summary: `Unknown tool ${name}` };
   const parsed = tool.input.safeParse(rawInput ?? {});

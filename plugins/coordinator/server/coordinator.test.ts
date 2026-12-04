@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { trimForNewEpoch } from "./coordinator-session.js";
 import { COORDINATOR_TOOL_DEFINITIONS, pickChildMode } from "./coordinator-tools.js";
 import { parseIncoming } from "./envelope.js";
+import { hostedCoordinatorFor, hostedThreadOf, renderThreadEvent } from "./hosted-coordinator.js";
 import { createAnthropicClient, type ChatMessage } from "./llm.js";
 import { ProjectStore, type ThreadRecord } from "./project-store.js";
 import { deriveThreadStatus } from "./thread-board.js";
@@ -135,6 +136,70 @@ describe("pickChildMode", () => {
 
   test("autonomous may pick a dangerous attended mode", () => {
     expect(pickChildMode(modes, "autonomous")).toBe("yolo");
+  });
+
+  test("a coordinator in a safe mode only grants safe modes", () => {
+    expect(pickChildMode(modes, "autonomous", 2)).toBe("default");
+  });
+});
+
+describe("hosted coordinator", () => {
+  test("an existing agent labelled coord.role=coordinator is one; the plugin provider is not", () => {
+    const labels = { "coord.role": "coordinator" };
+    const hosted = hostedCoordinatorFor({
+      provider: "claude",
+      cwd: "/work/app",
+      home: "/h",
+      labels,
+    });
+    expect(hosted).toEqual({
+      projectKey: ProjectStore.forCwd("/h", "/work/app").key,
+      mode: "orchestrate",
+    });
+    expect(hostedCoordinatorFor({ provider: "coordinator", cwd: "/w", home: "/h", labels })).toBe(
+      null,
+    );
+    expect(
+      hostedCoordinatorFor({
+        provider: "codex",
+        cwd: "/w",
+        home: "/h",
+        labels: { "coord.role": "thread" },
+      }),
+    ).toBe(null);
+  });
+
+  test("labels choose the project and the autonomous mode", () => {
+    const hosted = hostedCoordinatorFor({
+      provider: "opencode",
+      cwd: "/w",
+      home: "/h",
+      labels: {
+        "coord.role": "coordinator",
+        "coord.project": "shared",
+        "coord.mode": "autonomous",
+      },
+    });
+    expect(hosted).toEqual({ projectKey: "shared", mode: "autonomous" });
+  });
+
+  test("only threads with complete metadata wake a coordinator", () => {
+    const thread = { projectKey: "p", threadId: "t1", coordinatorAgentId: "a1", title: "A" };
+    expect(hostedThreadOf({ "coordinator.thread": thread })).toEqual(thread);
+    expect(hostedThreadOf({ "coordinator.thread": { projectKey: "p" } })).toBe(null);
+    expect(hostedThreadOf({})).toBe(null);
+  });
+
+  test("a wake message escapes the title so it cannot close the tag", () => {
+    const text = renderThreadEvent({
+      thread: { projectKey: "p", threadId: "t1", coordinatorAgentId: "a1", title: 'x" event="y' },
+      event: "finished",
+      detail: "Done.",
+    });
+    expect(text.split("\n")[0]).toBe(
+      '<coordinator-event thread="t1" title="x&#34; event=&#34;y" event="finished">',
+    );
+    expect(text).toContain("Done.");
   });
 });
 

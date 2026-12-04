@@ -301,3 +301,142 @@ test("one request opens two parallel threads and their completion wakes the coor
     summary: "Need the budget figure",
   });
 }, 120_000);
+
+test("an existing agent labelled coord.role=coordinator opens threads and is woken when they finish", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "coordinator-hosted-e2e-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const workspace = path.join(root, "project");
+  await mkdir(workspace, { recursive: true });
+  const coordinatorHome = path.join(root, "coordinator-home");
+
+  // No ANTHROPIC_API_KEY: the coordinator thinks with the existing agent's own model.
+  const savedEnv = { ...process.env };
+  onTestFinished(() => {
+    process.env = savedEnv;
+  });
+  delete process.env.ANTHROPIC_API_KEY;
+  process.env.COORDINATOR_HOME = coordinatorHome;
+
+  const turns: Array<{ prompt: string; systemPrompt: string[] }> = [];
+  const daemon = await createTestPaseoDaemon({
+    agentClients: createTestAgentClients({
+      onStartTurn: (prompt, config) => {
+        turns.push({
+          prompt: typeof prompt === "string" ? prompt : JSON.stringify(prompt),
+          systemPrompt: config.pluginAppendSystemPrompt ?? [],
+        });
+      },
+    }),
+    paseoHomeRoot: path.join(root, "daemon"),
+    staticDir: path.join(root, "static"),
+    mcpEnabled: true,
+    pluginsEnabled: true,
+    plugins: {
+      coordinator: { source: "directory", path: PLUGIN_DIRECTORY, enabled: true },
+    },
+  });
+  const client = new DaemonClient({
+    url: `ws://127.0.0.1:${daemon.port}/ws`,
+    appVersion: "0.19.1",
+  });
+  onTestFinished(async () => {
+    await client.close();
+    await daemon.close();
+  });
+  await client.connect();
+  await client.fetchAgents({ subscribe: {} });
+
+  // A plain Claude Code agent, made the coordinator by its label.
+  const coordinator = await client.createAgent({
+    provider: "claude",
+    cwd: workspace,
+    title: "总管",
+    labels: { "coord.role": "coordinator" },
+  });
+  const userRequest = "帮我并行调研方案 A 和方案 B，各开一个讨论串。";
+  await client.sendMessage(coordinator.id, userRequest);
+  const firstTurn = await waitFor(
+    async () => turns.find((turn) => turn.prompt.includes(userRequest)),
+    30_000,
+  );
+  expect(firstTurn.systemPrompt.join("\n")).toContain("You are also this project's coordinator");
+
+  // The agent's model would call these tools; the test calls them as that agent over Paseo's MCP.
+  const mcp = new Client({ name: "coordinator-hosted-e2e", version: "1" });
+  await mcp.connect(
+    new StreamableHTTPClientTransport(
+      new URL(`http://127.0.0.1:${daemon.port}/mcp/agents?callerAgentId=${coordinator.id}`),
+    ),
+  );
+  onTestFinished(() => mcp.close());
+  const toolNames = (await mcp.listTools()).tools.map((tool) => tool.name);
+  expect(toolNames).toEqual(
+    expect.arrayContaining(["create_thread", "send_to_thread", "list_threads", "update_memory"]),
+  );
+  expect(toolNames).not.toContain("report_status");
+
+  const opened = await Promise.all([
+    mcp.callTool({
+      name: "create_thread",
+      arguments: {
+        title: "调研 A",
+        goal: "Summarize option A in one paragraph.",
+        provider: "claude",
+        cite_message_ids: ["latest"],
+      },
+    }),
+    mcp.callTool({
+      name: "create_thread",
+      arguments: {
+        title: "调研 B",
+        goal: "Summarize option B in one paragraph.",
+        provider: "codex",
+        isolation: "local",
+        cite_message_ids: ["latest"],
+      },
+    }),
+  ]);
+  for (const result of opened) expect(result.isError, JSON.stringify(result)).toBeFalsy();
+
+  const children = await waitFor(async () => {
+    const { entries } = await client.fetchAgents();
+    const found = entries
+      .map((entry) => entry.agent)
+      .filter((agent) => agent.labels["paseo.parent-agent-id"] === coordinator.id);
+    return found.length === 2 ? found : undefined;
+  }, 30_000);
+  expect(children.map((child) => child.provider).sort()).toEqual(["claude", "codex"]);
+  for (const child of children) expect(child.labels["coord.role"]).toBe("thread");
+
+  // Each brief carries the user's latest message verbatim.
+  const briefs = turns.filter((turn) => turn.prompt.includes("## Goal"));
+  expect(briefs).toHaveLength(2);
+  for (const brief of briefs) {
+    expect(brief.prompt).toContain('<cited author="user" id="latest">');
+    expect(brief.prompt).toContain(userRequest);
+  }
+
+  // Both threads finish; the plugin wakes the coordinator with one message per thread. Paseo may
+  // deliver queued messages in one turn.
+  const threadIds = children.map((child) => child.labels["coord.thread"]!);
+  const wakes = await waitFor(async () => {
+    const text = turns
+      .filter((turn) => turn.prompt.includes("<coordinator-event"))
+      .map((turn) => turn.prompt)
+      .join("\n");
+    const finished = threadIds.every((threadId) =>
+      new RegExp(`<coordinator-event thread="${threadId}"[^>]*event="finished"`).test(text),
+    );
+    return finished ? text : undefined;
+  }, 60_000);
+  expect(wakes).toContain("source-agent-id");
+
+  // The board shows both threads ready for review.
+  const board = (await mcp.callTool({ name: "list_threads", arguments: {} })) as {
+    content: Array<{ text?: string }>;
+  };
+  const boardText = board.content.map((block) => block.text ?? "").join("\n");
+  for (const threadId of threadIds) {
+    expect(boardText).toMatch(new RegExp(`\\[${threadId}\\][^\\n]*ready_for_review`));
+  }
+}, 120_000);
