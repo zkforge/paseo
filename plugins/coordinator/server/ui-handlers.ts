@@ -2,6 +2,7 @@ import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import type {
+  ContextStats,
   CoordinatorSummary,
   FileScope,
   ProjectSummary,
@@ -12,7 +13,7 @@ import { firstParagraph } from "../shared/text.js";
 import { diffFile, listChanges, listDirectory, readPreview } from "./files.js";
 import { THREAD_LABELS } from "./coordinator-tools.js";
 import { COORDINATOR_ROLE, hostedCoordinatorFor } from "./hosted-coordinator.js";
-import { ProjectStore, projectKeyFor } from "./project-store.js";
+import { ProjectStore, projectKeyFor, type MetricRecord } from "./project-store.js";
 import { resolveSettings } from "./settings.js";
 import { deriveThreadStatus, type LiveAgentState } from "./thread-board.js";
 
@@ -142,6 +143,16 @@ export async function handleListProjects(
     if (!key) continue;
     coordinators.set(key, [...(coordinators.get(key) ?? []), agent]);
   }
+  // A coordinator that handed off to a fresh agent stays as history but is no longer listed.
+  for (const [key, agents] of coordinators) {
+    const { successors } = await new ProjectStore(homeDir, key).readHandoffs().catch(() => ({
+      successors: {} as Record<string, string>,
+    }));
+    coordinators.set(
+      key,
+      agents.filter((agent) => !successors[agent.id]),
+    );
+  }
 
   let keys: string[] = [];
   try {
@@ -211,12 +222,30 @@ export async function handleSetThreadResolved(input: {
   return { ok: updated !== null };
 }
 
+export function contextStats(metrics: readonly MetricRecord[]): ContextStats {
+  const turns = metrics.filter((metric) => metric.kind === "turn");
+  const recent = turns.slice(-20);
+  const compactions = metrics.filter((metric) => metric.kind === "compaction");
+  return {
+    lastPromptTokens: turns.at(-1)?.promptTokens ?? null,
+    recentAveragePromptTokens: recent.length
+      ? Math.round(recent.reduce((total, metric) => total + metric.promptTokens, 0) / recent.length)
+      : null,
+    turns: turns.length,
+    compactions: compactions.length,
+    handoffs: metrics.filter((metric) => metric.kind === "handoff").length,
+    lastCompactedAt: metrics.findLast((metric) => metric.kind !== "turn")?.at ?? null,
+  };
+}
+
 export async function handleGetContext(input: { project: string }) {
   const store = new ProjectStore(home(), input.project);
-  const [file, instructions, memory] = await Promise.all([
+  const [file, instructions, memory, summary, metrics] = await Promise.all([
     readProjectFile(store.dir),
     store.readInstructions(),
     store.readMemory(),
+    store.readSummary(),
+    store.readMetrics(),
   ]);
   return {
     cwd: file?.cwd ?? null,
@@ -224,7 +253,24 @@ export async function handleGetContext(input: { project: string }) {
     instructions,
     memory: memory.content,
     memoryHash: memory.hash,
+    summary: summary.content,
+    summaryHash: summary.hash,
+    stats: contextStats(metrics),
   };
+}
+
+export async function handleSaveSummary(input: {
+  project: string;
+  content: string;
+  baseHash: string;
+}) {
+  const result = await new ProjectStore(home(), input.project).writeSummary(
+    input.content,
+    input.baseHash,
+  );
+  return result.ok
+    ? { ok: true as const, hash: result.hash }
+    : { ok: false as const, content: result.current.content, hash: result.current.hash };
 }
 
 export async function handleSaveInstructions(input: { project: string; content: string }) {

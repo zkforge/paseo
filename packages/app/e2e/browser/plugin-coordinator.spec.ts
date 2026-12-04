@@ -151,6 +151,21 @@ test.describe("Coordinator project screen", () => {
         await page.screenshot({ path: testInfo.outputPath("coordinator-context.png") });
       });
 
+      await test.step("the context tab shows and edits the rolling summary", async () => {
+        await expect(page.getByTestId("coordinator-summary")).toBeVisible();
+        await expect(page.getByTestId("coordinator-context-stats")).toContainText("压缩 0 次");
+        await page.getByRole("button", { name: "编辑对话摘要" }).click();
+        await page
+          .getByRole("textbox", { name: "对话摘要" })
+          .fill(
+            "- 用户要做个人主页，已开两个讨论串：首页草稿、配色方案\n- 首页草稿已完成，待用户确认",
+          );
+        await page.getByRole("button", { name: "保存" }).click();
+        await expect(page.getByText("首页草稿已完成，待用户确认")).toBeVisible();
+        await page.getByTestId("coordinator-summary").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: testInfo.outputPath("coordinator-summary.png") });
+      });
+
       await test.step("the files tab browses the project and previews changes", async () => {
         await page.getByTestId("coordinator-tab-files").click();
         await expect(page.getByTestId("coordinator-file-首页草稿.md")).toBeVisible();

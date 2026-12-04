@@ -12,6 +12,7 @@ import {
   type ToolContext,
 } from "./coordinator-tools.js";
 import { parseIncoming } from "./envelope.js";
+import { saveHandoffSummary, writeHandoffInput } from "./handoff.js";
 import { HOSTED_THREAD_METADATA, createPaseoApiTools } from "./paseo-api-tools.js";
 import type { HostedThreadMetadata } from "./paseo-api-tools.js";
 import { ProjectStore } from "./project-store.js";
@@ -103,7 +104,17 @@ export function createHostedCoordinatorTools(input: {
   coordinator: HostedCoordinator;
 }): AgentToolDefinition[] {
   const store = new ProjectStore(input.home, input.coordinator.projectKey);
-  return COORDINATOR_TOOLS.map((tool) =>
+  const handoff = defineAgentTool({
+    name: "write_handoff",
+    description:
+      'Only when a <coordinator-event event="handoff"> message asks for it: save the summary a fresh coordinator session will continue from.',
+    input: writeHandoffInput,
+    async execute(toolInput, { agent }) {
+      await saveHandoffSummary(store, agent.id, toolInput.summary);
+      return { text: "Saved. End your turn now; a fresh session takes over." };
+    },
+  });
+  const tools = COORDINATOR_TOOLS.map((tool) =>
     defineAgentTool({
       name: tool.name,
       description: tool.description,
@@ -126,6 +137,7 @@ export function createHostedCoordinatorTools(input: {
       },
     }),
   );
+  return [...tools, handoff];
 }
 
 export function hostedThreadOf(
@@ -202,8 +214,10 @@ export async function wakeCoordinator(input: {
       ...(detail ? { text: detail.slice(0, 2000) } : {}),
     },
   }));
+  // A coordinator that handed off is replaced by its successor.
+  const coordinatorAgentId = await store.currentCoordinator(input.thread.coordinatorAgentId);
   await input.paseo.agents
-    .ref(input.thread.coordinatorAgentId)
+    .ref(coordinatorAgentId)
     .send(renderThreadEvent({ thread: input.thread, event: input.event, detail }), {
       sourceAgentId: input.threadAgentId,
       activeTurnBehavior: "queue",

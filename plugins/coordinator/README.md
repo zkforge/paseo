@@ -18,7 +18,32 @@
 | 项目页面   | `index.client.tsx`、`client/`                         | `addScreen` 加项目页，`addSidebarHeaderItem` 在侧边栏列出项目，页面里用宿主的 `AgentChat` 嵌入总管和讨论串的对话                                                                |
 | 页面数据   | `shared/ui-rpc.ts`、`server/ui-handlers.ts`           | 插件 RPC：项目列表和计数、看板、标记已解决、读写规则和记忆、新建总管                                                                                                            |
 
-总管每轮发给模型的内容：系统提示（身份 + 信任规则 + 项目规则）固定在前面，便于缓存；实时看板和变化后的记忆放进本轮新消息里，所以对话记录只追加、不改写。对话超过 `COORDINATOR_MAX_TRANSCRIPT_MESSAGES`（默认 240 条）时从最近的用户轮次重开一段新对话。
+总管每轮发给模型的内容：系统提示（身份 + 信任规则 + 项目规则）固定在前面，便于缓存；实时看板和变化后的记忆放进本轮新消息里，所以对话记录只追加、不改写。对话变长后自动压缩，见下面"自动记忆"。
+
+## 自动记忆
+
+| 部分                      | 文件                                                    | 做法                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 滚动摘要                  | `server/compaction.ts`、`server/coordinator-session.ts` | 上一次请求的输入超过预算（`COORDINATOR_CONTEXT_BUDGET`，默认 24k token）时，下一轮开始前把最近 N 轮（默认 6）之前的对话交给便宜快的模型（默认 `claude-haiku-5-5`），和旧摘要合并成新摘要写进 `summary.md`。之后模型读到的是：系统提示 + 摘要 + 最近 N 轮 + 本轮的看板和记忆。最近几轮本身太大时会自动少留几轮                                                                                                     |
+| 自动提炼记忆              | 同上                                                    | 同一次调用里让摘要模型输出新的 `memory.md`（或 UNCHANGED）：只留几周后仍然有用的偏好、决定、位置，限制在约 3000 字。写入走和 `update_memory` 一样的哈希乐观锁，期间被讨论串或用户改过就基于新内容再合并一次                                                                                                                                                                                                       |
+| 不丢历史                  | `project-store.ts`                                      | 被压掉的消息按顺序追加到 `conversations/<id>.archive.jsonl`；界面上的完整对话由 Paseo 自己的时间线保存，照常可以上翻                                                                                                                                                                                                                                                                                              |
+| 失败兜底                  | `coordinator-session.ts`                                | 摘要模型出错时只保留最近 N 轮并在对话里提示一条警告；压缩关掉时仍按 `COORDINATOR_MAX_TRANSCRIPT_MESSAGES` 截断                                                                                                                                                                                                                                                                                                    |
+| 自带 API 循环的"换新"     | `coordinator-session.ts`                                | 压缩本身就是换新：新的一段对话以 摘要 + 记忆 + 看板 + 最近几轮 开始（epoch +1），对用户不可见                                                                                                                                                                                                                                                                                                                     |
+| 现有 Agent 当总管的"换新" | `server/handoff.ts`                                     | 插件改不了 Claude Code、Codex 的上下文，所以换一个 Agent：某轮结束后上下文超过 `COORDINATOR_RENEW_TOKENS`（默认 120k）时，插件给它发 `<coordinator-event event="handoff">`，让它把长期事实写进记忆、用 `write_handoff` 写交接摘要；这一轮结束后插件用同样的 provider、模型、模式和标签新建一个总管，第一条消息是 摘要 + 记忆 + 看板。`coordinators.json` 记录新旧关系：讨论串的唤醒转给新总管，项目页只显示新总管 |
+| 度量                      | `metrics.jsonl`                                         | 每次模型请求记一行：输入 token（缓存命中的也算，即模型实际读到的整个提示）、输出、压缩和换新事件。上下文页显示上一轮输入、近 20 次平均、压缩和换新次数                                                                                                                                                                                                                                                            |
+
+现有 Agent 当总管的限制：旧总管不归档（Paseo 归档父 Agent 时会连带归档它开的讨论串），它的对话留作历史，在 Agent 列表里还能打开；项目页的总管对话从新总管开始，旧对话要到那个 Agent 里看。换新那一轮会在旧总管的对话里出现一条 handoff 事件消息。
+
+### 长对话基准
+
+```bash
+# 离线：估算 token、摘要用抽取式替身，只用来检查脚本，数字不要引用
+npx tsx plugins/coordinator/bench/long-conversation.ts
+# 真实：count_tokens 精确计数 + 真实摘要模型
+ANTHROPIC_API_KEY=sk-ant-... npx tsx plugins/coordinator/bench/long-conversation.ts --api
+```
+
+同一段 80 轮的对话（40 次用户请求、40 次讨论串汇报，总管真实调用 create_thread、list_threads、resolve_thread，Paseo 是假的）分别跑三遍：不管理上下文、旧的按条数截断、本阶段的压缩。总管的回复是脚本固定的，所以三遍对话完全一样，只有发给模型的内容不同。记录总管每次请求的输入 token（系统提示 + 工具 + 消息，缓存与否都算），输出到 `bench/results/`。可调：`BENCH_TURNS`、`BENCH_BUDGET`、`BENCH_KEEP_TURNS`、`BENCH_MODEL`、`BENCH_SUMMARY_MODEL`。
 
 ## 项目页面
 
@@ -27,7 +52,7 @@
 - **中间**：跟总管的对话，就是那个 Agent 自己的聊天，权限请求、历史、流式输出都和它的标签页一样。右上角可以在标签页里打开它。
 - **右栏"讨论串"**：搜索框，下面按 等你处理（权限、提问、出错或被停下）/ 进行中 / 空闲（跑完一轮，等下一条指令）/ 已解决（只有你或总管标记才算，可以重新打开）分组，每行是标题、最新一句进展和时间。已解决默认折叠。点一行，右栏换成这个讨论串自己的对话，可以直接插话，也可以点"已解决"或在工作区打开（看 Diff、终端）；左上角返回列表。
 - **右栏"文件"**：项目目录的文件树（只读，`.git` 不显示），点文件预览，Markdown 直接渲染，代码按语言高亮；"改动"列出和最近一次提交相比的变化，点开看 diff。打开讨论串后，顶部切到"文件和改动"看的是这个讨论串自己的工作目录，它在 worktree 里干活时就是那份 checkout。读文件走插件服务端，路径被限制在项目目录内，符号链接跳出去也会被拒绝。
-- **右栏"上下文"**：项目规则 `instructions.md` 和共享记忆 `memory.md`，可以直接编辑。记忆保存时检查版本，总管或讨论串在你编辑期间改过的话会提示你基于最新内容重改。
+- **右栏"上下文"**：项目规则 `instructions.md`、共享记忆 `memory.md` 和对话摘要 `summary.md`，都可以直接编辑。记忆和摘要保存时检查版本，总管或讨论串在你编辑期间改过的话会提示你基于最新内容重改；改过的摘要下一轮起替换总管读到的那份。摘要下方显示上一轮输入 token、近 20 次平均、压缩和换新次数。
 - **手机**：顶部两个 Tab，"总管"和"看板"（看板里也有文件和上下文），点讨论串全屏打开。
 
 看板每 3 秒刷新一次，讨论串的运行和权限状态直接读 App 里的 Agent 状态，所以转圈和"等你批准"是即时的。还没有总管时，页面会让你选项目目录和总管用的模型（Claude Code、Codex 或 Claude API）来启动一个。
@@ -79,14 +104,19 @@ npm run cli -- agent reload <agent-id>
 
 都从启动 Paseo daemon 的环境变量里读：
 
-| 变量                                  | 默认值                      | 作用                                             |
-| ------------------------------------- | --------------------------- | ------------------------------------------------ |
-| `ANTHROPIC_API_KEY`                   | 自带循环必填                | Claude API 密钥；用现有 Agent 当总管时不需要     |
-| `ANTHROPIC_BASE_URL`                  | `https://api.anthropic.com` | 改成代理或测试用的模型服务                       |
-| `COORDINATOR_HOME`                    | `~/.paseo-coordinator`      | 规则、记忆、讨论串记录、总管对话的存放位置       |
-| `COORDINATOR_EFFORT`                  | `high`                      | low / medium / high / xhigh / max                |
-| `COORDINATOR_FALLBACKS`               | 开                          | 模型拒答时由 API 自动换模型重跑；设为 `off` 关闭 |
-| `COORDINATOR_MAX_TRANSCRIPT_MESSAGES` | `240`                       | 对话超过这个条数就重开一段                       |
+| 变量                                  | 默认值                      | 作用                                                  |
+| ------------------------------------- | --------------------------- | ----------------------------------------------------- |
+| `ANTHROPIC_API_KEY`                   | 自带循环必填                | Claude API 密钥；用现有 Agent 当总管时不需要          |
+| `ANTHROPIC_BASE_URL`                  | `https://api.anthropic.com` | 改成代理或测试用的模型服务                            |
+| `COORDINATOR_HOME`                    | `~/.paseo-coordinator`      | 规则、记忆、讨论串记录、总管对话的存放位置            |
+| `COORDINATOR_EFFORT`                  | `high`                      | low / medium / high / xhigh / max                     |
+| `COORDINATOR_FALLBACKS`               | 开                          | 模型拒答时由 API 自动换模型重跑；设为 `off` 关闭      |
+| `COORDINATOR_MAX_TRANSCRIPT_MESSAGES` | `240`                       | 对话超过这个条数就重开一段（压缩之外的兜底）          |
+| `COORDINATOR_CONTEXT_BUDGET`          | `24000`                     | 输入超过这么多 token 就压缩；`0` 关闭                 |
+| `COORDINATOR_KEEP_TURNS`              | `6`                         | 压缩后原样保留的最近轮数                              |
+| `COORDINATOR_SUMMARY_MODEL`           | `claude-haiku-5-5`          | 写摘要、提炼记忆的模型                                |
+| `COORDINATOR_MEMORY_MAX_CHARS`        | `3000`                      | 要求 memory.md 控制在这个字数内                       |
+| `COORDINATOR_RENEW_TOKENS`            | `120000`                    | 现有 Agent 当总管时，上下文超过这个数就换新；`0` 关闭 |
 
 模型在 App 里选，默认 `claude-opus-5-5`，可换 `claude-sonnet-5-5`、`claude-haiku-5-5`。
 
@@ -123,7 +153,7 @@ npm run dev:app                    # 打开 http://localhost:8081
 ## 测试
 
 ```bash
-# 插件单元测试：信封解析、记忆 CAS、状态推导、模式选择、Claude 请求格式
+# 插件单元测试：信封解析、记忆 CAS、状态推导、模式选择、Claude 请求格式、压缩和换新
 cd plugins && npx vitest run coordinator
 
 # 端到端：进程内真实 daemon + 本插件 + 假的 claude/codex Agent + 脚本化的模型服务，不花 API 费用
@@ -133,11 +163,10 @@ cd packages/server && npx vitest run src/server/plugins/coordinator.e2e.test.ts
 cd packages/app && npx playwright test e2e/browser/plugin-coordinator.spec.ts --trace off
 ```
 
-端到端测试有两个，第二个验证现有 Agent 当总管：打了 `coord.role=coordinator` 的 Claude Code 拿到总管提示和工具 → 以它的身份调用 create_thread 开出 Claude 和 Codex 两个讨论串（简报带用户最近一条原话）→ 两个讨论串完成后插件给它发 `<coordinator-event>` 唤醒 → 看板显示两个都是 idle。
+端到端测试有三个。第三个验证换新：现有 Agent 当总管、阈值设为 1 → 一轮后插件发 handoff 事件 → 那一轮结束后新建总管，第一条消息带着摘要、记忆和看板 → 项目列表只剩新总管，旧总管没被归档 → 新总管的接手轮不会再触发换新。第二个验证现有 Agent 当总管：打了 `coord.role=coordinator` 的 Claude Code 拿到总管提示和工具 → 以它的身份调用 create_thread 开出 Claude 和 Codex 两个讨论串（简报带用户最近一条原话）→ 两个讨论串完成后插件给它发 `<coordinator-event>` 唤醒 → 看板显示两个都是 idle。
 
 第一个测试验证的闭环：用户一句话 → 总管并行开出 Claude 和 Codex 两个讨论串（标签和父子关系正确，简报里带用户原话）→ 两个讨论串完成 → Paseo 的完成通知以 relay 消息唤醒总管 → 总管输出汇总；另外验证讨论串通过 MCP 拿到记忆和 report_status 工具、过期哈希的记忆写入被拒绝。
 
 ## 还没做（后续阶段）
 
-- 滚动摘要 summary.md 和"总管定期换新"
 - 人离开时攒消息、仅需人介入时推送、决策卡片

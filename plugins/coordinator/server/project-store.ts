@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 
@@ -12,8 +12,12 @@ import { z } from "zod";
  *     project.json          the project's directory
  *     instructions.md       project rules, sent to the coordinator every turn and in every brief
  *     memory.md             shared memory; writes must name the hash they read
+ *     summary.md            rolling summary of the coordinator's older turns; same hash rule
+ *     metrics.jsonl         one line per model request: prompt tokens, compactions
+ *     coordinators.json     hand-offs between coordinator agents (old id -> successor id)
  *     threads/<id>.json     one record per thread the coordinator opened
  *     conversations/<id>.json  the coordinator's model transcript
+ *     conversations/<id>.archive.jsonl  messages compaction took out of the transcript, in order
  */
 
 export const threadStatusSchema = z.enum(["working", "waiting_on_you", "idle", "resolved"]);
@@ -52,6 +56,30 @@ export type MemoryWriteResult =
   | { ok: true; hash: string }
   | { ok: false; reason: "conflict"; current: MemorySnapshot };
 
+/** One model request of a coordinator, for the context-size numbers. */
+export interface MetricRecord {
+  at: string;
+  conversationId: string;
+  /** "turn" for the coordinator's own requests, "compaction" for the summary model's. */
+  kind: "turn" | "compaction" | "handoff";
+  epoch: number;
+  promptTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  /** Messages in the transcript the request carried. */
+  messages?: number;
+  note?: string;
+}
+
+export interface HandoffState {
+  /** Retired coordinator agent id -> the agent that took over. */
+  successors: Record<string, string>;
+  /** Coordinators asked to write a hand-off, by agent id. */
+  pending: Record<string, { requestedAt: string; summaryWrittenAt?: string }>;
+  /** Successors whose takeover turn has not ended yet; that turn never starts a hand-off. */
+  takingOver?: Record<string, true>;
+}
+
 export function hashContent(content: string): string {
   return createHash("sha256").update(content).digest("hex").slice(0, 16);
 }
@@ -83,6 +111,20 @@ async function writeAtomic(file: string, content: string): Promise<void> {
   const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
   await writeFile(temp, content, "utf8");
   await rename(temp, file);
+}
+
+async function compareAndSwap(
+  file: string,
+  content: string,
+  baseHash: string,
+): Promise<MemoryWriteResult> {
+  return withLock(file, async () => {
+    const existing = (await readText(file)) ?? "";
+    const current = { content: existing, hash: hashContent(existing) };
+    if (current.hash !== baseHash) return { ok: false, reason: "conflict", current };
+    await writeAtomic(file, content);
+    return { ok: true, hash: hashContent(content) };
+  });
 }
 
 async function readText(file: string): Promise<string | null> {
@@ -143,12 +185,84 @@ export class ProjectStore {
 
   /** Compare-and-swap: refuses when memory changed since the caller read `baseHash`. */
   async writeMemory(content: string, baseHash: string): Promise<MemoryWriteResult> {
-    return withLock(this.memoryFile, async () => {
-      const current = await this.readMemory();
-      if (current.hash !== baseHash) return { ok: false, reason: "conflict", current };
-      await writeAtomic(this.memoryFile, content);
-      return { ok: true, hash: hashContent(content) };
+    return compareAndSwap(this.memoryFile, content, baseHash);
+  }
+
+  // Rolling summary -----------------------------------------------------------------------------
+
+  private get summaryFile(): string {
+    return path.join(this.dir, "summary.md");
+  }
+
+  async readSummary(): Promise<MemorySnapshot> {
+    const content = (await readText(this.summaryFile)) ?? "";
+    return { content, hash: hashContent(content) };
+  }
+
+  /** Same rule as memory: the user may edit it while a compaction writes it. */
+  async writeSummary(content: string, baseHash: string): Promise<MemoryWriteResult> {
+    return compareAndSwap(this.summaryFile, content, baseHash);
+  }
+
+  // Metrics -------------------------------------------------------------------------------------
+
+  private get metricsFile(): string {
+    return path.join(this.dir, "metrics.jsonl");
+  }
+
+  async appendMetric(record: MetricRecord): Promise<void> {
+    await withLock(this.metricsFile, async () => {
+      await mkdir(this.dir, { recursive: true });
+      await appendFile(this.metricsFile, `${JSON.stringify(record)}\n`, "utf8");
     });
+  }
+
+  /** The newest `limit` records, oldest first. */
+  async readMetrics(limit = 500): Promise<MetricRecord[]> {
+    const text = (await readText(this.metricsFile)) ?? "";
+    return text
+      .split("\n")
+      .filter(Boolean)
+      .slice(-limit)
+      .flatMap((line) => {
+        try {
+          return [JSON.parse(line) as MetricRecord];
+        } catch {
+          return [];
+        }
+      });
+  }
+
+  // Coordinator hand-offs -----------------------------------------------------------------------
+
+  private get handoffFile(): string {
+    return path.join(this.dir, "coordinators.json");
+  }
+
+  async readHandoffs(): Promise<HandoffState> {
+    const text = await readText(this.handoffFile);
+    const parsed = text ? (JSON.parse(text) as Partial<HandoffState>) : {};
+    return {
+      successors: parsed.successors ?? {},
+      pending: parsed.pending ?? {},
+      takingOver: parsed.takingOver ?? {},
+    };
+  }
+
+  async updateHandoffs(change: (state: HandoffState) => HandoffState): Promise<HandoffState> {
+    return withLock(this.handoffFile, async () => {
+      const next = change(await this.readHandoffs());
+      await writeAtomic(this.handoffFile, `${JSON.stringify(next, null, 2)}\n`);
+      return next;
+    });
+  }
+
+  /** The coordinator that answers for `agentId` now: itself, or the last agent it handed off to. */
+  async currentCoordinator(agentId: string): Promise<string> {
+    const { successors } = await this.readHandoffs();
+    let current = agentId;
+    for (let hops = 0; hops < 100 && successors[current]; hops += 1) current = successors[current]!;
+    return current;
   }
 
   // Threads -------------------------------------------------------------------------------------
@@ -217,5 +331,19 @@ export class ProjectStore {
 
   async writeConversation(id: string, value: unknown): Promise<void> {
     await writeAtomic(this.conversationFile(id), JSON.stringify(value));
+  }
+
+  /** Keeps what compaction removed from the model transcript, so nothing is lost. */
+  async archiveMessages(id: string, messages: unknown[]): Promise<void> {
+    if (messages.length === 0) return;
+    const file = this.conversationFile(id).replace(/\.json$/, ".archive.jsonl");
+    await withLock(file, async () => {
+      await mkdir(path.dirname(file), { recursive: true });
+      await appendFile(
+        file,
+        messages.map((message) => `${JSON.stringify(message)}\n`).join(""),
+        "utf8",
+      );
+    });
   }
 }

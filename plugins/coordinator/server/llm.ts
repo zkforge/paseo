@@ -49,15 +49,35 @@ export interface LlmRequest {
   system: string;
   messages: ChatMessage[];
   tools: ToolDefinition[];
-  effort: Effort;
+  /** Omitted: the model's default effort. */
+  effort?: Effort;
+  /** Defaults to 16000. */
+  maxTokens?: number;
   signal?: AbortSignal;
 }
 
 export interface LlmResponse {
   content: ContentBlock[];
   stop_reason: string | null;
-  usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number };
+  usage?: LlmUsage;
   stop_details?: { category?: string | null; explanation?: string } | null;
+}
+
+/** Uncached input, cache reads and cache writes add up to the whole prompt the model read. */
+export interface LlmUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+}
+
+/** Every input token of one request, cached or not: the size of the prompt the model read. */
+export function promptTokens(usage: LlmUsage | undefined): number {
+  return (
+    (usage?.input_tokens ?? 0) +
+    (usage?.cache_read_input_tokens ?? 0) +
+    (usage?.cache_creation_input_tokens ?? 0)
+  );
 }
 
 export interface LlmClient {
@@ -95,14 +115,14 @@ export function createAnthropicClient(options: {
     async createMessage(request) {
       const body: Record<string, unknown> = {
         model: request.model,
-        max_tokens: 16000,
+        max_tokens: request.maxTokens ?? 16000,
         // Stable first, so the system prompt and tool list stay a cacheable prefix.
         system: [{ type: "text", text: request.system, cache_control: { type: "ephemeral" } }],
-        tools: request.tools,
         messages: request.messages,
-        output_config: { effort: request.effort },
         cache_control: { type: "ephemeral" },
       };
+      if (request.tools.length > 0) body.tools = request.tools;
+      if (request.effort) body.output_config = { effort: request.effort };
       const headers: Record<string, string> = {
         "content-type": "application/json",
         "x-api-key": options.apiKey,

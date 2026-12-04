@@ -74,6 +74,18 @@ export const setThreadResolved = defineRpc({
   output: z.object({ ok: z.boolean() }),
 });
 
+const contextStatsSchema = z.object({
+  /** Prompt tokens of the coordinator's latest model request. */
+  lastPromptTokens: z.number().nullable(),
+  /** Mean prompt tokens over the latest 20 requests. */
+  recentAveragePromptTokens: z.number().nullable(),
+  turns: z.number(),
+  compactions: z.number(),
+  handoffs: z.number(),
+  lastCompactedAt: z.string().nullable(),
+});
+export type ContextStats = z.infer<typeof contextStatsSchema>;
+
 export const getContext = defineRpc({
   name: "coordinator.context.get",
   input: z.object({ project: z.string() }),
@@ -83,7 +95,20 @@ export const getContext = defineRpc({
     instructions: z.string(),
     memory: z.string(),
     memoryHash: z.string(),
+    /** The rolling summary of the coordinator's older turns (summary.md). */
+    summary: z.string(),
+    summaryHash: z.string(),
+    stats: contextStatsSchema,
   }),
+});
+
+export const saveSummary = defineRpc({
+  name: "coordinator.context.save-summary",
+  input: z.object({ project: z.string(), content: z.string(), baseHash: z.string() }),
+  output: z.discriminatedUnion("ok", [
+    z.object({ ok: z.literal(true), hash: z.string() }),
+    z.object({ ok: z.literal(false), content: z.string(), hash: z.string() }),
+  ]),
 });
 
 export const saveInstructions = defineRpc({

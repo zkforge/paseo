@@ -7,6 +7,7 @@ import {
   renderHostedSystemPrompt,
   wakeCoordinator,
 } from "./server/hosted-coordinator.js";
+import { afterHostedCoordinatorTurn } from "./server/handoff.js";
 import { ProjectStore } from "./server/project-store.js";
 import { createCoordinatorProvider } from "./server/provider.js";
 import { resolveSettings } from "./server/settings.js";
@@ -21,6 +22,7 @@ import {
   handleSaveInstructions,
   handleReadFile,
   handleSaveMemory,
+  handleSaveSummary,
   handleSetThreadResolved,
 } from "./server/ui-handlers.js";
 import {
@@ -33,6 +35,7 @@ import {
   readFile,
   saveInstructions,
   saveMemory,
+  saveSummary,
   setThreadResolved,
 } from "./shared/ui-rpc.js";
 
@@ -52,6 +55,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(getContext, handleGetContext);
   server.handle(saveInstructions, handleSaveInstructions);
   server.handle(saveMemory, handleSaveMemory);
+  server.handle(saveSummary, handleSaveSummary);
   server.handle(createCoordinator, handleCreateCoordinator);
   server.handle(listFiles, handleListFiles);
   server.handle(readFile, handleReadFile);
@@ -87,7 +91,21 @@ export default function contribute(server: PluginServerContext) {
     // Wake a hosted coordinator when one of its threads ends a turn or asks for permission.
     server.addHook("agent.turn.after", async ({ agent, turnId, outcome }, { paseo }) => {
       const thread = hostedThreadOf(agent.metadata);
-      if (!thread) return;
+      if (!thread) {
+        // A hosted coordinator: record its context size and hand off to a fresh agent when full.
+        if (agent.provider === "coordinator" || agent.provider.startsWith("coordinator/")) return;
+        const labels = (await paseo.agents.ref(agent.id).refresh())?.agent.labels ?? {};
+        const settings = resolveSettings();
+        const coordinator = hostedCoordinatorFor({ ...agent, labels, home: settings.home });
+        if (!coordinator) return;
+        await afterHostedCoordinatorTurn({
+          paseo,
+          store: new ProjectStore(settings.home, coordinator.projectKey),
+          agentId: agent.id,
+          renewTokens: settings.renewTokens,
+        });
+        return;
+      }
       await wakeCoordinator({
         home: resolveSettings().home,
         paseo,

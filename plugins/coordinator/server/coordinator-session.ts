@@ -7,10 +7,21 @@ import {
   type ToolContext,
   type ToolOutcome,
 } from "./coordinator-tools.js";
+import {
+  compact,
+  estimateMessages,
+  estimateTokens,
+  splitForCompaction,
+  startsUserTurn,
+  type CompactionSplit,
+  summaryOf,
+  withSummary,
+} from "./compaction.js";
 import { parseIncoming, type IncomingMessage } from "./envelope.js";
 import {
   isText,
   isToolUse,
+  promptTokens,
   type ChatMessage,
   type ContentBlock,
   type LlmClient,
@@ -28,26 +39,49 @@ import { loadBoard, renderBoard } from "./thread-board.js";
 const MAX_ROUNDS = 24;
 /** Messages kept when a long transcript starts a fresh model conversation. */
 const KEEP_ON_RESET = 40;
+/** The tool list's share of every request, estimated once from its JSON. */
+const TOOLS_ESTIMATE = estimateTokens(JSON.stringify(COORDINATOR_TOOL_DEFINITIONS));
 
 export interface ConversationState {
-  version: 1;
+  version: 2;
   messages: ChatMessage[];
   userMessages: Array<[id: string, text: string]>;
   nextUserMessage: number;
   /** Memory hash last shown to the model, so unchanged memory is not repeated every turn. */
   shownMemoryHash: string | null;
+  /** summary.md hash the transcript's summary block was written from. */
+  shownSummaryHash: string | null;
+  /** Bumped whenever the transcript is rebuilt (compaction or trim): a new cache prefix. */
   epoch: number;
+  /** Prompt tokens of the latest model request, as the API counted them. */
+  lastPromptTokens: number | null;
+  /** lastPromptTokens / estimateMessages of that request, to correct the estimate. */
+  tokensPerEstimate: number | null;
+  compactions: number;
 }
 
 export function emptyConversation(): ConversationState {
   return {
-    version: 1,
+    version: 2,
     messages: [],
     userMessages: [],
     nextUserMessage: 1,
     shownMemoryHash: null,
+    shownSummaryHash: null,
     epoch: 0,
+    lastPromptTokens: null,
+    tokensPerEstimate: null,
+    compactions: 0,
   };
+}
+
+/** Reads a saved transcript; version 1 (before compaction) gains the new fields. */
+export function migrateConversation(saved: unknown): ConversationState {
+  const value = saved as
+    | (Omit<Partial<ConversationState>, "version"> & { version?: number })
+    | null;
+  if (!value || (value.version !== 1 && value.version !== 2)) return emptyConversation();
+  return { ...emptyConversation(), ...value, version: 2 } as ConversationState;
 }
 
 export interface TurnSink {
@@ -57,8 +91,14 @@ export interface TurnSink {
 export interface TurnResult {
   status: "completed" | "failed" | "canceled";
   error?: string;
-  usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number };
+  usage: {
+    inputTokens: number;
+    outputTokens: number;
+    cachedInputTokens: number;
+    cacheWriteTokens: number;
+  };
   rounds: number;
+  compaction?: CompactionEvent | null;
 }
 
 export interface CoordinatorSessionOptions {
@@ -71,6 +111,19 @@ export interface CoordinatorSessionOptions {
   mode: CoordinatorMode;
   effort: Effort;
   maxTranscriptMessages: number;
+  /** Prompt tokens past which older turns are compacted before the next turn; 0 = never. */
+  contextBudget?: number;
+  keepRecentTurns?: number;
+  summaryModel?: string;
+  memoryMaxChars?: number;
+}
+
+export interface CompactionEvent {
+  removedMessages: number;
+  keptMessages: number;
+  memoryChanged: boolean;
+  /** Set when the summary model failed and the transcript was trimmed without a summary. */
+  error?: string;
 }
 
 const ATTRIBUTE_ESCAPES: Record<string, string> = {
@@ -82,13 +135,6 @@ const ATTRIBUTE_ESCAPES: Record<string, string> = {
 
 function escapeAttribute(value: string): string {
   return value.replace(/[&<>"]/g, (character) => ATTRIBUTE_ESCAPES[character] ?? character);
-}
-
-/** A message that starts a model turn: a plain user message, not a tool result. */
-function startsUserTurn(message: ChatMessage): boolean {
-  if (message.role !== "user") return false;
-  if (typeof message.content === "string") return true;
-  return !message.content.some((block) => block.type === "tool_result");
 }
 
 /**
@@ -126,8 +172,8 @@ export class CoordinatorSession {
   }
 
   static async load(options: CoordinatorSessionOptions): Promise<CoordinatorSession> {
-    const saved = await options.store.readConversation<ConversationState>(options.conversationId);
-    return new CoordinatorSession(options, saved?.version === 1 ? saved : emptyConversation());
+    const saved = await options.store.readConversation<unknown>(options.conversationId);
+    return new CoordinatorSession(options, migrateConversation(saved));
   }
 
   async save(): Promise<void> {
@@ -198,12 +244,119 @@ export class CoordinatorSession {
     return sections.join("\n");
   }
 
-  private maybeStartNewEpoch(): void {
-    if (this.state.messages.length <= this.options.maxTranscriptMessages) return;
-    this.state.messages = trimForNewEpoch(this.state.messages, KEEP_ON_RESET);
+  /** The prompt size the transcript would make, corrected by what the API last counted. */
+  estimatePromptTokens(system: string): number {
+    const raw = estimateTokens(system) + estimateMessages(this.state.messages) + TOOLS_ESTIMATE;
+    return Math.round(raw * (this.state.tokensPerEstimate ?? 1));
+  }
+
+  private overBudget(system: string): boolean {
+    const budget = this.options.contextBudget ?? 0;
+    if (budget <= 0) return false;
+    return Math.max(this.state.lastPromptTokens ?? 0, this.estimatePromptTokens(system)) > budget;
+  }
+
+  private startEpoch(messages: ChatMessage[]): void {
+    this.state.messages = messages;
     this.state.epoch += 1;
     // The new conversation has not seen memory yet.
     this.state.shownMemoryHash = null;
+    this.state.lastPromptTokens = null;
+  }
+
+  /**
+   * Folds the oldest turns into the rolling summary when the last request was over budget, and
+   * falls back to the message cap when compaction is off or found nothing to fold.
+   */
+  async compactIfNeeded(system: string, signal?: AbortSignal): Promise<CompactionEvent | null> {
+    const budget = this.options.contextBudget ?? 0;
+    if (budget > 0 && this.overBudget(system)) {
+      const split = this.pickSplit(budget);
+      if (split) return this.fold(split, signal);
+    }
+    return this.trimToMessageCap();
+  }
+
+  /** Keeps fewer recent turns while they alone would fill most of the budget. */
+  private pickSplit(budget: number): CompactionSplit | null {
+    let keep = this.options.keepRecentTurns ?? 6;
+    let split = splitForCompaction(this.state.messages, keep);
+    const ratio = this.state.tokensPerEstimate ?? 1;
+    while (split && keep > 1 && estimateMessages(split.recent) * ratio > budget * 0.6) {
+      keep -= 1;
+      split = splitForCompaction(this.state.messages, keep);
+    }
+    return split;
+  }
+
+  /** Summarizes `older` and starts a new epoch from the summary and `recent`. */
+  private async fold(split: CompactionSplit, signal?: AbortSignal): Promise<CompactionEvent> {
+    const { older, recent } = split;
+    const { store, conversationId } = this.options;
+    try {
+      const result = await compact({
+        llm: this.options.llm,
+        model: this.options.summaryModel ?? this.model,
+        store,
+        older,
+        memoryMaxChars: this.options.memoryMaxChars ?? 3000,
+        signal,
+      });
+      await store.archiveMessages(conversationId, older);
+      this.startEpoch(withSummary(recent, result.summary));
+      this.state.shownSummaryHash = (await store.readSummary()).hash;
+      this.state.compactions += 1;
+      await store.appendMetric({
+        at: new Date().toISOString(),
+        conversationId,
+        kind: "compaction",
+        epoch: this.state.epoch,
+        promptTokens: promptTokens(result.usage),
+        outputTokens: result.usage?.output_tokens ?? 0,
+        cachedTokens: result.usage?.cache_read_input_tokens ?? 0,
+        messages: older.length,
+        ...(result.memoryChanged ? { note: "memory updated" } : {}),
+      });
+      return {
+        removedMessages: older.length,
+        keptMessages: recent.length,
+        memoryChanged: result.memoryChanged,
+      };
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      // Without a new summary the old turns are still archived; the model keeps the newest ones.
+      await store.archiveMessages(conversationId, older);
+      const summary = summaryOf(this.state.messages);
+      this.startEpoch(summary ? withSummary(recent, summary) : recent);
+      return {
+        removedMessages: older.length,
+        keptMessages: recent.length,
+        memoryChanged: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
+  private async trimToMessageCap(): Promise<CompactionEvent | null> {
+    if (this.state.messages.length <= this.options.maxTranscriptMessages) return null;
+    const kept = trimForNewEpoch(this.state.messages, KEEP_ON_RESET);
+    const removed = this.state.messages.length - kept.length;
+    await this.options.store.archiveMessages(
+      this.options.conversationId,
+      this.state.messages.slice(0, removed),
+    );
+    const summary = summaryOf(this.state.messages);
+    this.startEpoch(summary && summaryOf(kept) === null ? withSummary(kept, summary) : kept);
+    return { removedMessages: removed, keptMessages: kept.length, memoryChanged: false };
+  }
+
+  /** A summary the user edited in the context tab replaces the one at the transcript's head. */
+  private async refreshSummary(): Promise<void> {
+    if (summaryOf(this.state.messages) === null) return;
+    const summary = await this.options.store.readSummary();
+    if (summary.hash === this.state.shownSummaryHash) return;
+    this.state.messages = withSummary(this.state.messages, summary.content);
+    this.state.shownSummaryHash = summary.hash;
   }
 
   async runTurn(input: {
@@ -212,9 +365,24 @@ export class CoordinatorSession {
     sink: TurnSink;
     signal: AbortSignal;
   }): Promise<TurnResult> {
-    const usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
+    const usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0 };
     const { sink, signal, turnId } = input;
-    this.maybeStartNewEpoch();
+    const system = renderSystemPrompt(await this.options.store.readInstructions());
+    let itemCounter = 0;
+    const nextId = (prefix: string) => `${turnId}-${prefix}${++itemCounter}`;
+    const compaction = await this.compactIfNeeded(system, signal).catch((error) => {
+      if (signal.aborted) return null;
+      throw error;
+    });
+    if (compaction?.error) {
+      sink.item({
+        type: "notification",
+        id: nextId("n"),
+        level: "warning",
+        message: `Context summary failed, older turns were trimmed: ${compaction.error}`,
+      });
+    }
+    await this.refreshSummary();
     const incoming = await this.renderIncoming(parseIncoming(input.promptText));
     const context = await this.renderContext();
     this.state.messages.push({
@@ -222,10 +390,6 @@ export class CoordinatorSession {
       content: [{ type: "text", text: `${context}\n\n${incoming}` }],
     });
     await this.save();
-
-    const system = renderSystemPrompt(await this.options.store.readInstructions());
-    let itemCounter = 0;
-    const nextId = (prefix: string) => `${turnId}-${prefix}${++itemCounter}`;
 
     for (let round = 1; round <= MAX_ROUNDS; round += 1) {
       if (signal.aborted) return { status: "canceled", usage, rounds: round - 1 };
@@ -247,9 +411,10 @@ export class CoordinatorSession {
         return { status: "failed", error: message, usage, rounds: round };
       }
       addUsage(usage, response);
+      await this.recordRequest(system, response);
       const next = await this.applyResponse(response, sink, nextId);
       await this.save();
-      if (next === "done") return { status: "completed", usage, rounds: round };
+      if (next === "done") return { status: "completed", usage, rounds: round, compaction };
     }
     sink.item({
       type: "notification",
@@ -257,7 +422,30 @@ export class CoordinatorSession {
       level: "warning",
       message: `Stopped after ${MAX_ROUNDS} model rounds in one turn`,
     });
-    return { status: "completed", usage, rounds: MAX_ROUNDS };
+    return { status: "completed", usage, rounds: MAX_ROUNDS, compaction };
+  }
+
+  /** Keeps the API's count of this request: the budget check and the benchmark read it. */
+  private async recordRequest(system: string, response: LlmResponse): Promise<void> {
+    const counted = promptTokens(response.usage);
+    if (counted <= 0) return;
+    const estimate = this.estimatePromptTokensRaw(system);
+    this.state.lastPromptTokens = counted;
+    if (estimate > 0) this.state.tokensPerEstimate = counted / estimate;
+    await this.options.store.appendMetric({
+      at: new Date().toISOString(),
+      conversationId: this.options.conversationId,
+      kind: "turn",
+      epoch: this.state.epoch,
+      promptTokens: counted,
+      outputTokens: response.usage?.output_tokens ?? 0,
+      cachedTokens: response.usage?.cache_read_input_tokens ?? 0,
+      messages: this.state.messages.length,
+    });
+  }
+
+  private estimatePromptTokensRaw(system: string): number {
+    return estimateTokens(system) + estimateMessages(this.state.messages) + TOOLS_ESTIMATE;
   }
 
   /** Records one model reply, runs its tool calls, and says whether the turn goes on. */
@@ -311,6 +499,7 @@ function addUsage(usage: TurnResult["usage"], response: LlmResponse): void {
   usage.inputTokens += response.usage?.input_tokens ?? 0;
   usage.outputTokens += response.usage?.output_tokens ?? 0;
   usage.cachedInputTokens += response.usage?.cache_read_input_tokens ?? 0;
+  usage.cacheWriteTokens += response.usage?.cache_creation_input_tokens ?? 0;
 }
 
 function toolItem(

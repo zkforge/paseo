@@ -533,3 +533,123 @@ test("an existing agent labelled coord.role=coordinator opens threads and is wok
   };
   expect(listedAgain.projects.map((item) => item.key)).toContain(started.project);
 }, 120_000);
+
+test("a hosted coordinator whose context passes the threshold hands off to a fresh agent", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "coordinator-handoff-e2e-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const workspace = path.join(root, "project");
+  await mkdir(workspace, { recursive: true });
+
+  const savedEnv = { ...process.env };
+  onTestFinished(() => {
+    process.env = savedEnv;
+  });
+  delete process.env.ANTHROPIC_API_KEY;
+  process.env.COORDINATOR_HOME = path.join(root, "coordinator-home");
+  // The fake agents report one input token a turn, so any turn passes this threshold.
+  process.env.COORDINATOR_RENEW_TOKENS = "1";
+
+  const turns: Array<{ prompt: string; systemPrompt: string[] }> = [];
+  const daemon = await createTestPaseoDaemon({
+    agentClients: createTestAgentClients({
+      onStartTurn: (prompt, config) => {
+        turns.push({
+          prompt: typeof prompt === "string" ? prompt : JSON.stringify(prompt),
+          systemPrompt: config.pluginAppendSystemPrompt ?? [],
+        });
+      },
+    }),
+    paseoHomeRoot: path.join(root, "daemon"),
+    staticDir: path.join(root, "static"),
+    mcpEnabled: true,
+    pluginsEnabled: true,
+    plugins: {
+      coordinator: { source: "directory", path: PLUGIN_DIRECTORY, enabled: true },
+    },
+  });
+  const client = new DaemonClient({
+    url: `ws://127.0.0.1:${daemon.port}/ws`,
+    appVersion: "0.19.1",
+  });
+  onTestFinished(async () => {
+    await client.close();
+    await daemon.close();
+  });
+  await client.connect();
+  await client.fetchAgents({ subscribe: {} });
+
+  const coordinator = await client.createAgent({
+    provider: "claude",
+    cwd: workspace,
+    title: "总管",
+    labels: { "coord.role": "coordinator" },
+  });
+  const { projects } = (await client.invokePluginRpc(
+    "coordinator",
+    "coordinator.projects.list",
+    {},
+  )) as { projects: Array<{ key: string }> };
+  const projectKey = projects[0]!.key;
+
+  // What the old coordinator would write with write_handoff, and a lasting fact in memory.
+  const before = (await client.invokePluginRpc("coordinator", "coordinator.context.get", {
+    project: projectKey,
+  })) as { memoryHash: string; summaryHash: string };
+  await client.invokePluginRpc("coordinator", "coordinator.context.save-summary", {
+    project: projectKey,
+    content: "- 用户要并行调研 A 和 B，A 已汇报\n",
+    baseHash: before.summaryHash,
+  });
+  await client.invokePluginRpc("coordinator", "coordinator.context.save-memory", {
+    project: projectKey,
+    content: "- 用户偏好简短汇报\n",
+    baseHash: before.memoryHash,
+  });
+
+  await client.sendMessage(coordinator.id, "进展如何？");
+
+  // 1. After that turn the plugin asks the coordinator for a hand-off.
+  await waitFor(
+    async () => turns.find((turn) => turn.prompt.includes('<coordinator-event event="handoff"')),
+    30_000,
+  );
+  // 2. When the hand-off turn ends, a fresh coordinator starts from summary + memory + board.
+  const brief = await waitFor(
+    async () => turns.find((turn) => turn.prompt.includes('<coordinator-event event="takeover">')),
+    30_000,
+  );
+  expect(brief.prompt).toContain("用户要并行调研 A 和 B");
+  expect(brief.prompt).toContain("用户偏好简短汇报");
+  expect(brief.prompt).toContain("<board>");
+  expect(brief.systemPrompt.join("\n")).toContain("You are also this project's coordinator");
+
+  // The project screen now shows only the successor; the old agent stays, unarchived, as history.
+  const listed = await waitFor(async () => {
+    const result = (await client.invokePluginRpc(
+      "coordinator",
+      "coordinator.projects.list",
+      {},
+    )) as {
+      projects: Array<{ coordinators: Array<{ agentId: string }> }>;
+    };
+    const ids = result.projects[0]!.coordinators.map((item) => item.agentId);
+    return ids.length === 1 && ids[0] !== coordinator.id ? ids : undefined;
+  }, 30_000);
+  const { entries } = await client.fetchAgents();
+  const successor = entries.map((entry) => entry.agent).find((agent) => agent.id === listed[0]);
+  expect(successor).toMatchObject({ provider: "claude", cwd: workspace, title: "总管" });
+  expect(successor!.labels["coord.role"]).toBe("coordinator");
+  const old = entries.map((entry) => entry.agent).find((agent) => agent.id === coordinator.id);
+  expect(old?.archivedAt ?? null).toBeNull();
+
+  // The takeover turn does not start another hand-off.
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  expect(turns.filter((turn) => turn.prompt.includes('event="takeover"'))).toHaveLength(1);
+  expect(turns.filter((turn) => turn.prompt.includes('event="handoff"'))).toHaveLength(1);
+
+  const context = (await client.invokePluginRpc("coordinator", "coordinator.context.get", {
+    project: projectKey,
+  })) as { stats: { handoffs: number; turns: number } };
+  expect(context.stats.handoffs).toBe(1);
+  expect(context.stats.turns).toBeGreaterThanOrEqual(2);
+}, 120_000);

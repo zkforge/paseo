@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
+/** Cheap and fast: writes the rolling summary when the transcript is compacted. */
+export const SUMMARY_MODEL = "claude-haiku-5-5";
 
 export const COORDINATOR_MODELS: ProviderModel[] = [
   { id: "claude-opus-5-5", label: "Claude Opus 5.5", isDefault: true },
@@ -23,6 +25,22 @@ export interface CoordinatorSettings {
   fallbacks: boolean;
   /** Start a fresh model conversation once the transcript holds this many messages. */
   maxTranscriptMessages: number;
+  /**
+   * Prompt size, in tokens, past which the oldest turns are folded into the rolling summary
+   * before the next turn. `0` turns compaction off.
+   */
+  contextBudget: number;
+  /** User turns kept verbatim after a compaction. */
+  keepRecentTurns: number;
+  /** The cheap model that writes the rolling summary and picks out lasting memory. */
+  summaryModel: string;
+  /** memory.md is asked to stay under this many characters. */
+  memoryMaxChars: number;
+  /**
+   * A coordinator on an existing agent hands off to a fresh agent once its context holds this many
+   * tokens. `0` turns the hand-off off.
+   */
+  renewTokens: number;
 }
 
 const EFFORTS: ReadonlySet<string> = new Set<Effort>(["low", "medium", "high", "xhigh", "max"]);
@@ -35,6 +53,10 @@ export function resolveSettings(env: Readonly<Record<string, string>> = {}): Coo
   };
   const effort = read("COORDINATOR_EFFORT");
   const maxMessages = Number(read("COORDINATOR_MAX_TRANSCRIPT_MESSAGES") ?? "240");
+  const count = (key: string, fallback: number, min = 0): number => {
+    const value = Number(read(key) ?? fallback);
+    return Number.isFinite(value) && value >= min ? Math.floor(value) : fallback;
+  };
   return {
     apiKey: read("ANTHROPIC_API_KEY"),
     baseUrl: (read("ANTHROPIC_BASE_URL") ?? "https://api.anthropic.com").replace(/\/+$/, ""),
@@ -42,5 +64,10 @@ export function resolveSettings(env: Readonly<Record<string, string>> = {}): Coo
     effort: effort && EFFORTS.has(effort) ? (effort as Effort) : "high",
     fallbacks: read("COORDINATOR_FALLBACKS") !== "off",
     maxTranscriptMessages: Number.isFinite(maxMessages) && maxMessages >= 20 ? maxMessages : 240,
+    contextBudget: count("COORDINATOR_CONTEXT_BUDGET", 24_000),
+    keepRecentTurns: count("COORDINATOR_KEEP_TURNS", 6, 1),
+    summaryModel: read("COORDINATOR_SUMMARY_MODEL") ?? SUMMARY_MODEL,
+    memoryMaxChars: count("COORDINATOR_MEMORY_MAX_CHARS", 3000, 500),
+    renewTokens: count("COORDINATOR_RENEW_TOKENS", 120_000),
   };
 }
