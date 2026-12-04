@@ -244,6 +244,17 @@ export async function handleSaveMemory(input: {
     : { ok: false as const, content: result.current.content, hash: result.current.hash };
 }
 
+/** Paseo creates agents from "provider/model"; a bare provider gets its default model. */
+async function withDefaultModel(paseo: PaseoApi, provider: string, cwd: string): Promise<string> {
+  if (provider.includes("/")) return provider;
+  const listed = await paseo.providers.listModels(provider, { cwd });
+  if (listed.error) throw new Error(listed.error);
+  const models = listed.models ?? [];
+  const model = models.find((candidate) => candidate.isDefault) ?? models[0];
+  if (!model) throw new Error(`Provider ${provider} lists no models`);
+  return `${provider}/${model.id}`;
+}
+
 export async function handleCreateCoordinator(
   input: { cwd: string; provider: string },
   { paseo }: PluginHandlerContext,
@@ -253,7 +264,7 @@ export async function handleCreateCoordinator(
   const api = input.provider.split("/")[0] === API_PROVIDER;
   const handle = await paseo.agents.create({
     cwd: input.cwd,
-    config: { provider: input.provider },
+    config: { provider: await withDefaultModel(paseo, input.provider, input.cwd) },
     title: "总管",
     labels: api ? {} : { [THREAD_LABELS.role]: COORDINATOR_ROLE },
   });

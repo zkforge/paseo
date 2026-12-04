@@ -509,4 +509,27 @@ test("an existing agent labelled coord.role=coordinator opens threads and is wok
     baseHash: context.memoryHash,
   })) as { ok: boolean; content: string };
   expect(conflict).toMatchObject({ ok: false, content: "- 用户偏好简短汇报\n" });
+
+  // The project screen starts a coordinator from a bare provider id: Paseo needs a model, so the
+  // handler picks the provider's default and labels the agent.
+  const otherProject = path.join(root, "other-project");
+  await mkdir(otherProject, { recursive: true });
+  const started = (await client.invokePluginRpc("coordinator", "coordinator.create", {
+    cwd: otherProject,
+    provider: "claude",
+  })) as { agentId: string; project: string };
+  const startedAgent = await waitFor(async () => {
+    const { entries } = await client.fetchAgents();
+    return entries.map((entry) => entry.agent).find((agent) => agent.id === started.agentId);
+  }, 30_000);
+  expect(startedAgent.provider).toBe("claude");
+  expect(startedAgent.labels["coord.role"]).toBe("coordinator");
+  const listedAgain = (await client.invokePluginRpc(
+    "coordinator",
+    "coordinator.projects.list",
+    {},
+  )) as {
+    projects: Array<{ key: string; name: string }>;
+  };
+  expect(listedAgain.projects.map((item) => item.key)).toContain(started.project);
 }, 120_000);
