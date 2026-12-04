@@ -437,7 +437,7 @@ test("an existing agent labelled coord.role=coordinator opens threads and is wok
   };
   const boardText = board.content.map((block) => block.text ?? "").join("\n");
   for (const threadId of threadIds) {
-    expect(boardText).toMatch(new RegExp(`\\[${threadId}\\][^\\n]*ready_for_review`));
+    expect(boardText).toMatch(new RegExp(`\\[${threadId}\\][^\\n]*idle`));
   }
 
   // The project screen's RPCs read the same board: the sidebar's project list with its counts,
@@ -461,7 +461,7 @@ test("an existing agent labelled coord.role=coordinator opens threads and is wok
     name: "project",
     cwd: workspace,
     coordinators: [{ agentId: coordinator.id, kind: "hosted" }],
-    counts: { working: 0, waiting_on_you: 0, ready_for_review: 2, resolved: 0 },
+    counts: { working: 0, waiting_on_you: 0, idle: 2, resolved: 0 },
   });
 
   const { threads } = (await client.invokePluginRpc("coordinator", "coordinator.board.get", {
@@ -471,7 +471,7 @@ test("an existing agent labelled coord.role=coordinator opens threads and is wok
   };
   expect(threads.map((thread) => thread.id).sort()).toEqual([...threadIds].sort());
   for (const thread of threads) {
-    expect(thread.status).toBe("ready_for_review");
+    expect(thread.status).toBe("idle");
     expect(children.map((child) => child.id)).toContain(thread.agentId);
   }
 
@@ -487,7 +487,7 @@ test("an existing agent labelled coord.role=coordinator opens threads and is wok
   )) as {
     projects: Array<{ counts: Record<string, number> }>;
   };
-  expect(afterResolve.projects[0]!.counts).toMatchObject({ ready_for_review: 1, resolved: 1 });
+  expect(afterResolve.projects[0]!.counts).toMatchObject({ idle: 1, resolved: 1 });
 
   await client.invokePluginRpc("coordinator", "coordinator.context.save-instructions", {
     project: project.key,

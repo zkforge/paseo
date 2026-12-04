@@ -15,8 +15,11 @@ import {
   handleCreateCoordinator,
   handleGetBoard,
   handleGetContext,
+  handleListChanges,
+  handleListFiles,
   handleListProjects,
   handleSaveInstructions,
+  handleReadFile,
   handleSaveMemory,
   handleSetThreadResolved,
 } from "./server/ui-handlers.js";
@@ -24,7 +27,10 @@ import {
   createCoordinator,
   getBoard,
   getContext,
+  listChanges,
+  listFiles,
   listProjects,
+  readFile,
   saveInstructions,
   saveMemory,
   setThreadResolved,
@@ -47,6 +53,9 @@ export default function contribute(server: PluginServerContext) {
   server.handle(saveInstructions, handleSaveInstructions);
   server.handle(saveMemory, handleSaveMemory);
   server.handle(createCoordinator, handleCreateCoordinator);
+  server.handle(listFiles, handleListFiles);
+  server.handle(readFile, handleReadFile);
+  server.handle(listChanges, handleListChanges);
 
   const removers = [
     // An existing agent labelled coord.role=coordinator becomes a coordinator: it gets the

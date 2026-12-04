@@ -1,7 +1,15 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { getBoard, getContext, listProjects } from "../shared/ui-rpc.js";
+import {
+  getBoard,
+  getContext,
+  listChanges,
+  listFiles,
+  listProjects,
+  readFile,
+  type FileScope,
+} from "../shared/ui-rpc.js";
 
 /**
  * Board data is polled: thread records change on disk when a thread reports or finishes, which
@@ -15,7 +23,12 @@ export const queryKeys = {
   projects: ["coordinator", "projects"] as const,
   board: (project: string) => ["coordinator", "board", project] as const,
   context: (project: string) => ["coordinator", "context", project] as const,
+  files: (scope: FileScope) =>
+    ["coordinator", "files", scope.project, scope.threadId ?? ""] as const,
 };
+
+/** Files change under agents' hands; refetch while the panel is open. */
+const FILES_POLL_MS = 5_000;
 
 export function useProjectList() {
   const list = useRpc(listProjects);
@@ -50,4 +63,32 @@ export function useRefreshBoard(project: string) {
     void client.invalidateQueries({ queryKey: queryKeys.board(project) });
     void client.invalidateQueries({ queryKey: queryKeys.projects });
   }, [client, project]);
+}
+
+export function useDirectory(scope: FileScope, path: string, enabled: boolean) {
+  const list = useRpc(listFiles);
+  return useQuery({
+    queryKey: [...queryKeys.files(scope), "dir", path],
+    queryFn: () => list({ ...scope, path }),
+    enabled,
+    refetchInterval: FILES_POLL_MS,
+  });
+}
+
+export function useChanges(scope: FileScope) {
+  const list = useRpc(listChanges);
+  return useQuery({
+    queryKey: [...queryKeys.files(scope), "changes"],
+    queryFn: () => list(scope),
+    refetchInterval: FILES_POLL_MS,
+  });
+}
+
+export function useFilePreview(scope: FileScope, path: string, view: "content" | "diff") {
+  const read = useRpc(readFile);
+  return useQuery({
+    queryKey: [...queryKeys.files(scope), view, path],
+    queryFn: () => read({ ...scope, path, view }),
+    refetchInterval: FILES_POLL_MS,
+  });
 }

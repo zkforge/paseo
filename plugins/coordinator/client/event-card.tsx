@@ -64,14 +64,13 @@ export const transformEventUserMessage: PluginTimelineTransformerContribution<"u
   ({ item }) => eventCard(item.text);
 
 const EVENT_TEXT: Record<string, { label: string; icon: string }> = {
-  finished: { label: "完成了", icon: "CircleCheck" },
+  finished: { label: "完成了一轮", icon: "CirclePause" },
   errored: { label: "出错了", icon: "CircleX" },
   canceled: { label: "被取消了", icon: "CircleSlash" },
   "permission-required": { label: "在等你批准权限", icon: "ShieldAlert" },
 };
 
 function eventColor(theme: PluginTheme, event: string): string {
-  if (event === "finished") return theme.colors.statusSuccess;
   if (event === "errored") return theme.colors.statusDanger;
   if (event === "permission-required") return theme.colors.statusWarning;
   return theme.colors.foregroundMuted;

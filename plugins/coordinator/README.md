@@ -25,9 +25,10 @@
 侧边栏顶部多了 **项目**，下面每个有总管的项目一行，右边的橙色数字是"等你处理"的讨论串数。点进去：
 
 - **中间**：跟总管的对话，就是那个 Agent 自己的聊天，权限请求、历史、流式输出都和它的标签页一样。右上角可以在标签页里打开它。
-- **右栏"讨论串"**：搜索框，下面按 等你处理 / 进行中 / 待验收 / 已解决 分组，每行是标题、最新一句进展和时间。已解决默认折叠。点一行，右栏换成这个讨论串自己的对话，可以直接插话，也可以点"已解决"或在工作区打开（看 Diff、终端）；左上角返回列表。
+- **右栏"讨论串"**：搜索框，下面按 等你处理（权限、提问、出错或被停下）/ 进行中 / 空闲（跑完一轮，等下一条指令）/ 已解决（只有你或总管标记才算，可以重新打开）分组，每行是标题、最新一句进展和时间。已解决默认折叠。点一行，右栏换成这个讨论串自己的对话，可以直接插话，也可以点"已解决"或在工作区打开（看 Diff、终端）；左上角返回列表。
+- **右栏"文件"**：项目目录的文件树（只读，`.git` 不显示），点文件预览，Markdown 直接渲染，代码按语言高亮；"改动"列出和最近一次提交相比的变化，点开看 diff。打开讨论串后，顶部切到"文件和改动"看的是这个讨论串自己的工作目录，它在 worktree 里干活时就是那份 checkout。读文件走插件服务端，路径被限制在项目目录内，符号链接跳出去也会被拒绝。
 - **右栏"上下文"**：项目规则 `instructions.md` 和共享记忆 `memory.md`，可以直接编辑。记忆保存时检查版本，总管或讨论串在你编辑期间改过的话会提示你基于最新内容重改。
-- **手机**：顶部两个 Tab，"总管"和"看板"，点讨论串全屏打开。
+- **手机**：顶部两个 Tab，"总管"和"看板"（看板里也有文件和上下文），点讨论串全屏打开。
 
 看板每 3 秒刷新一次，讨论串的运行和权限状态直接读 App 里的 Agent 状态，所以转圈和"等你批准"是即时的。还没有总管时，页面会让你选项目目录和总管用的模型（Claude Code、Codex 或 Claude API）来启动一个。
 
@@ -39,7 +40,7 @@
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 开讨论串，带用户原话、简报、模型/模式选项 | `create_thread(title, goal, provider, mode?, isolation?, cite_message_ids?)`。原话按 id 原样放进 `<cited>` 块；简报带项目规则和记忆；`isolation` 可选 shared / local / worktree |
 | 追加消息，附原消息                        | `send_to_thread(thread_id, note, cite_message_ids?, behavior?)`，behavior 为 queue / steer / interrupt                                                                          |
-| 读线程、列线程状态                        | `list_threads`、`inspect_thread`。状态四种：working / waiting_on_you / ready_for_review / resolved                                                                              |
+| 读线程、列线程状态                        | `list_threads`、`inspect_thread`。状态四种：working / waiting_on_you / idle / resolved                                                                                          |
 | 事件唤醒总管                              | Paseo 的 finish 通知。总管解析 `<paseo-message>` 标记，记到讨论串记录里再交给模型                                                                                               |
 | 共享 memory.md，读后写 + 版本号           | `read_memory` 返回内容和哈希；`update_memory(content, base_hash)` 哈希不符就拒绝并返回最新内容。总管和讨论串用同一份                                                            |
 | 项目规则                                  | `instructions.md`，每轮进系统提示，开串时写进简报；`update_project_rules` 修改                                                                                                  |
@@ -132,7 +133,7 @@ cd packages/server && npx vitest run src/server/plugins/coordinator.e2e.test.ts
 cd packages/app && npx playwright test e2e/browser/plugin-coordinator.spec.ts --trace off
 ```
 
-端到端测试有两个，第二个验证现有 Agent 当总管：打了 `coord.role=coordinator` 的 Claude Code 拿到总管提示和工具 → 以它的身份调用 create_thread 开出 Claude 和 Codex 两个讨论串（简报带用户最近一条原话）→ 两个讨论串完成后插件给它发 `<coordinator-event>` 唤醒 → 看板显示两个都是 ready_for_review。
+端到端测试有两个，第二个验证现有 Agent 当总管：打了 `coord.role=coordinator` 的 Claude Code 拿到总管提示和工具 → 以它的身份调用 create_thread 开出 Claude 和 Codex 两个讨论串（简报带用户最近一条原话）→ 两个讨论串完成后插件给它发 `<coordinator-event>` 唤醒 → 看板显示两个都是 idle。
 
 第一个测试验证的闭环：用户一句话 → 总管并行开出 Claude 和 Codex 两个讨论串（标签和父子关系正确，简报里带用户原话）→ 两个讨论串完成 → Paseo 的完成通知以 relay 消息唤醒总管 → 总管输出汇总；另外验证讨论串通过 MCP 拿到记忆和 report_status 工具、过期哈希的记忆写入被拒绝。
 

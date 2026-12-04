@@ -16,12 +16,7 @@ import { z } from "zod";
  *     conversations/<id>.json  the coordinator's model transcript
  */
 
-export const threadStatusSchema = z.enum([
-  "working",
-  "waiting_on_you",
-  "ready_for_review",
-  "resolved",
-]);
+export const threadStatusSchema = z.enum(["working", "waiting_on_you", "idle", "resolved"]);
 export type ThreadStatus = z.infer<typeof threadStatusSchema>;
 
 export const reportedStatusSchema = z.enum(["done", "needs_input", "blocked"]);

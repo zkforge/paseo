@@ -3,11 +3,13 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import type {
   CoordinatorSummary,
+  FileScope,
   ProjectSummary,
   ThreadCounts,
   ThreadRow,
 } from "../shared/ui-rpc.js";
 import { firstParagraph } from "../shared/text.js";
+import { diffFile, listChanges, listDirectory, readPreview } from "./files.js";
 import { THREAD_LABELS } from "./coordinator-tools.js";
 import { COORDINATOR_ROLE, hostedCoordinatorFor } from "./hosted-coordinator.js";
 import { ProjectStore, projectKeyFor } from "./project-store.js";
@@ -124,7 +126,7 @@ async function boardRows(paseo: PaseoApi, store: ProjectStore): Promise<ThreadRo
 }
 
 function countRows(rows: ThreadRow[]): ThreadCounts {
-  const counts: ThreadCounts = { working: 0, waiting_on_you: 0, ready_for_review: 0, resolved: 0 };
+  const counts: ThreadCounts = { working: 0, waiting_on_you: 0, idle: 0, resolved: 0 };
   for (const row of rows) counts[row.status] += 1;
   return counts;
 }
@@ -269,4 +271,39 @@ export async function handleCreateCoordinator(
     labels: api ? {} : { [THREAD_LABELS.role]: COORDINATOR_ROLE },
   });
   return { agentId: handle.id, project: store.key };
+}
+
+/** The directory a Files request reads: the thread's working directory, or the project's. */
+async function fileRoot(paseo: PaseoApi, scope: FileScope): Promise<string> {
+  const store = new ProjectStore(home(), scope.project);
+  if (scope.threadId) {
+    const record = (await store.listThreads()).find((item) => item.id === scope.threadId);
+    if (!record) throw new Error(`Unknown thread ${scope.threadId}`);
+    const agent = (await paseo.agents.ref(record.agentId).refresh())?.agent;
+    if (agent?.cwd) return agent.cwd;
+  }
+  const cwd = (await readProjectFile(store.dir))?.cwd;
+  if (!cwd) throw new Error(`Project ${scope.project} has no directory`);
+  return cwd;
+}
+
+export async function handleListFiles(
+  input: FileScope & { path: string },
+  { paseo }: PluginHandlerContext,
+) {
+  const root = await fileRoot(paseo, input);
+  return { root, ...(await listDirectory(root, input.path)) };
+}
+
+export async function handleReadFile(
+  input: FileScope & { path: string; view: "content" | "diff" },
+  { paseo }: PluginHandlerContext,
+) {
+  const root = await fileRoot(paseo, input);
+  return input.view === "diff" ? diffFile(root, input.path) : readPreview(root, input.path);
+}
+
+export async function handleListChanges(input: FileScope, { paseo }: PluginHandlerContext) {
+  const changes = await listChanges(await fileRoot(paseo, input));
+  return changes ? { git: true as const, changes } : { git: false as const };
 }

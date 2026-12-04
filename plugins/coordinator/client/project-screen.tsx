@@ -6,6 +6,7 @@ import { Pressable, Text, View } from "react-native";
 import type { ProjectSummary, ThreadRow } from "../shared/ui-rpc.js";
 import { BoardPanel } from "./board-panel.js";
 import { ContextPanel } from "./context-panel.js";
+import { FilesPanel } from "./files-panel.js";
 import { useProjectList } from "./data.js";
 import { NewCoordinator } from "./new-coordinator.js";
 import { STATUS_LABEL, providerLabel, relativeTime, statusColor } from "./status.js";
@@ -18,7 +19,7 @@ import { ThreadView } from "./thread-view.js";
  * coordinator and the board, and a thread fills the screen.
  */
 
-type SideTab = "threads" | "context";
+type SideTab = "threads" | "files" | "context";
 type CompactTab = "coordinator" | "board";
 
 const SIDE_PANEL_WIDTH = 420;
@@ -285,6 +286,7 @@ function SidePanel({
 }) {
   const [tab, setTab] = useState<SideTab>("threads");
   const back = useCallback(() => onThread(null), [onThread]);
+  const fileScope = useMemo(() => ({ project: project.key }), [project.key]);
   if (thread) {
     return (
       <ThreadView
@@ -311,6 +313,15 @@ function SidePanel({
           onSelect={setTab}
         />
         <TabButton<SideTab>
+          value="files"
+          label="文件"
+          icon="FolderTree"
+          active={tab === "files"}
+          styles={styles}
+          theme={theme}
+          onSelect={setTab}
+        />
+        <TabButton<SideTab>
           value="context"
           label="上下文"
           icon="BookOpen"
@@ -322,9 +333,9 @@ function SidePanel({
       </View>
       {tab === "threads" ? (
         <BoardPanel project={project.key} theme={theme} onOpenThread={onThread} />
-      ) : (
-        <ContextPanel project={project.key} theme={theme} />
-      )}
+      ) : null}
+      {tab === "files" ? <FilesPanel scope={fileScope} theme={theme} /> : null}
+      {tab === "context" ? <ContextPanel project={project.key} theme={theme} /> : null}
     </View>
   );
 }
@@ -450,7 +461,7 @@ function ProjectCard({
 }) {
   const coordinator = project.coordinators[0];
   const open = useCallback(() => onOpen(project.key), [onOpen, project.key]);
-  const counts = (["waiting_on_you", "working", "ready_for_review"] as const).filter(
+  const counts = (["waiting_on_you", "working", "idle"] as const).filter(
     (status) => project.counts[status] > 0,
   );
   return (

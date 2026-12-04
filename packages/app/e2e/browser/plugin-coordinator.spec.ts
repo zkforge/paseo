@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -95,6 +95,12 @@ test.describe("Coordinator project screen", () => {
       });
       await asking.close();
 
+      // An uncommitted file, so the Files tab has something in the tree and in the changes.
+      writeFileSync(
+        path.join(workspace.repoPath, "首页草稿.md"),
+        "# 首页草稿\n\n五个模块：\n\n- Hero：一句话介绍\n- 项目\n",
+      );
+
       await gotoAppShell(page);
       await approveClientPluginsInUi(page, [PLUGIN_ID]);
 
@@ -107,12 +113,12 @@ test.describe("Coordinator project screen", () => {
 
       await test.step("the board groups threads by what they need", async () => {
         await expect(page.getByText("等你处理 · 1")).toBeVisible({ timeout: 15_000 });
-        await expect(page.getByText("待验收 · 2")).toBeVisible();
+        await expect(page.getByText("空闲 · 2")).toBeVisible();
         await expect(page.getByText("在问你问题")).toBeVisible();
         await expect(page.getByTestId("coordinator-chat")).toBeVisible();
         // Wake messages render as thread cards, and summaries skip Markdown headings.
         await expect(page.getByTestId("coordinator-event-card").first()).toBeVisible();
-        await expect(page.getByText("讨论串「重写首页」完成了")).toBeVisible();
+        await expect(page.getByText("讨论串「重写首页」完成了一轮")).toBeVisible();
         await expect(side(page).getByText("## Cycle 1")).toHaveCount(0);
         await page.screenshot({ path: testInfo.outputPath("coordinator-board.png") });
       });
@@ -122,11 +128,16 @@ test.describe("Coordinator project screen", () => {
         await expect(page.getByTestId("coordinator-thread-view")).toBeVisible();
         await expect(page.getByTestId("coordinator-thread-chat")).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath("coordinator-thread.png") });
+        // The thread's own working directory, beside its chat.
+        await page.getByTestId("coordinator-thread-pane-files").click();
+        await expect(page.getByTestId("coordinator-files")).toBeVisible();
+        await expect(page.getByTestId("coordinator-file-首页草稿.md")).toBeVisible();
+        await page.getByTestId("coordinator-thread-pane-chat").click();
         await page.getByRole("button", { name: "标记为已解决" }).click();
         await expect(page.getByRole("button", { name: "重新打开" })).toBeVisible();
         await page.getByRole("button", { name: "返回讨论串列表" }).click();
         await expect(page.getByText("已解决 · 1")).toBeVisible();
-        await expect(page.getByText("待验收 · 1")).toBeVisible();
+        await expect(page.getByText("空闲 · 1")).toBeVisible();
       });
 
       await test.step("the context tab edits the project rules", async () => {
@@ -138,6 +149,22 @@ test.describe("Coordinator project screen", () => {
         await page.getByRole("button", { name: "保存" }).click();
         await expect(page.getByText("用中文回复，汇报控制在三句话以内。")).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath("coordinator-context.png") });
+      });
+
+      await test.step("the files tab browses the project and previews changes", async () => {
+        await page.getByTestId("coordinator-tab-files").click();
+        await expect(page.getByTestId("coordinator-file-首页草稿.md")).toBeVisible();
+        await page.getByTestId("coordinator-file-首页草稿.md").click();
+        await expect(page.getByTestId("coordinator-file-preview")).toBeVisible();
+        await expect(side(page).getByText("五个模块")).toBeVisible();
+        await page.screenshot({ path: testInfo.outputPath("coordinator-files-preview.png") });
+        await page.getByRole("button", { name: "返回文件列表" }).click();
+        await page.getByTestId("coordinator-files-changes").click();
+        await page.getByTestId("coordinator-change-首页草稿.md").click();
+        await expect(side(page).getByText("+- Hero：一句话介绍")).toBeVisible();
+        await page.screenshot({ path: testInfo.outputPath("coordinator-files-diff.png") });
+        await page.getByRole("button", { name: "返回文件列表" }).click();
+        await page.getByTestId("coordinator-tab-threads").click();
       });
 
       await test.step("a phone shows the coordinator and the board as two tabs", async () => {

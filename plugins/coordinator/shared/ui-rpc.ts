@@ -7,12 +7,7 @@ import { z } from "zod";
  * one board.
  */
 
-export const threadStatusSchema = z.enum([
-  "working",
-  "waiting_on_you",
-  "ready_for_review",
-  "resolved",
-]);
+export const threadStatusSchema = z.enum(["working", "waiting_on_you", "idle", "resolved"]);
 export type ThreadStatus = z.infer<typeof threadStatusSchema>;
 
 const coordinatorSchema = z.object({
@@ -28,7 +23,7 @@ export type CoordinatorSummary = z.infer<typeof coordinatorSchema>;
 const countsSchema = z.object({
   working: z.number(),
   waiting_on_you: z.number(),
-  ready_for_review: z.number(),
+  idle: z.number(),
   resolved: z.number(),
 });
 export type ThreadCounts = z.infer<typeof countsSchema>;
@@ -114,4 +109,58 @@ export const createCoordinator = defineRpc({
     provider: z.string().min(1),
   }),
   output: z.object({ agentId: z.string(), project: z.string() }),
+});
+
+/**
+ * Files under a project's directory, or under one thread's working directory when `threadId` is
+ * set (a thread in a worktree sees its own checkout). Paths are relative to that root, with `/`.
+ */
+const fileScopeSchema = z.object({
+  project: z.string(),
+  threadId: z.string().optional(),
+});
+export type FileScope = z.infer<typeof fileScopeSchema>;
+
+const fileEntrySchema = z.object({
+  name: z.string(),
+  path: z.string(),
+  kind: z.enum(["dir", "file"]),
+  size: z.number().optional(),
+});
+export type FileEntry = z.infer<typeof fileEntrySchema>;
+
+export const listFiles = defineRpc({
+  name: "coordinator.files.list",
+  input: fileScopeSchema.extend({ path: z.string() }),
+  output: z.object({
+    root: z.string(),
+    entries: z.array(fileEntrySchema),
+    truncated: z.boolean(),
+  }),
+});
+
+export const readFile = defineRpc({
+  name: "coordinator.files.read",
+  input: fileScopeSchema.extend({ path: z.string(), view: z.enum(["content", "diff"]) }),
+  output: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("text"), text: z.string(), truncated: z.boolean() }),
+    z.object({ kind: z.literal("binary"), size: z.number() }),
+    z.object({ kind: z.literal("missing") }),
+  ]),
+});
+
+const changeSchema = z.object({
+  path: z.string(),
+  /** Two-letter `git status --porcelain` code, such as " M", "A ", "??". */
+  code: z.string(),
+});
+export type FileChange = z.infer<typeof changeSchema>;
+
+export const listChanges = defineRpc({
+  name: "coordinator.files.changes",
+  input: fileScopeSchema,
+  output: z.discriminatedUnion("git", [
+    z.object({ git: z.literal(true), changes: z.array(changeSchema) }),
+    z.object({ git: z.literal(false) }),
+  ]),
 });

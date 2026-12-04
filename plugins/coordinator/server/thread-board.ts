@@ -18,10 +18,11 @@ export interface BoardRow {
 
 /**
  * Four states from Paseo's lifecycle plus what the thread reported:
+ *   waiting_on_you   a permission waits, the agent errored or stopped, or it said it needs input
  *   working          the agent is running
- *   waiting_on_you   a permission waits, the agent errored, or it said it needs input
- *   ready_for_review it finished a turn and nobody resolved it yet
- *   resolved         someone marked it done
+ *   idle             it finished a turn and waits for the next instruction; finishing a turn
+ *                    does not end the work, so it stays here until someone resolves it
+ *   resolved         the user or the coordinator marked it done; it can be reopened
  */
 export function deriveThreadStatus(
   record: ThreadRecord,
@@ -37,10 +38,16 @@ export function deriveThreadStatus(
     return { status: "working", reason: "no status yet" };
   }
   return {
-    status: "ready_for_review",
+    status: "idle",
     reason: record.reported ? "reported done" : "turn finished",
   };
 }
+
+/** Thread events that leave the thread waiting on the user. */
+const EVENT_WAITING_REASON: Record<string, string> = {
+  canceled: "turn canceled",
+  "permission-required": "permission requested",
+};
 
 /** Why the thread needs the user, or null when it does not. */
 function waitingReason(record: ThreadRecord, live: LiveAgentState | null): string | null {
@@ -50,7 +57,9 @@ function waitingReason(record: ThreadRecord, live: LiveAgentState | null): strin
   if (live?.status === "error" || record.lastEvent?.event === "errored") {
     return live?.lastError ?? "agent errored";
   }
-  if (record.lastEvent?.event === "permission-required") return "permission requested";
+  if (live?.status === "closed") return "agent stopped";
+  const eventReason = EVENT_WAITING_REASON[record.lastEvent?.event ?? ""];
+  if (eventReason) return eventReason;
   if (record.reported && record.reported.status !== "done") {
     return `reported ${record.reported.status}`;
   }
