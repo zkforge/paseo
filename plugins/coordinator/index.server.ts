@@ -1,4 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { approvesPluginTool, pluginToolInRequest } from "./server/auto-approve.js";
 import {
   createHostedCoordinatorTools,
   hostedCoordinatorFor,
@@ -90,6 +91,20 @@ export default function contribute(server: PluginServerContext) {
     }),
 
     server.addHook("agent.permission.before", async ({ agent, request }, { paseo }) => {
+      // Codex asks before every MCP call, including the plugin's own tools on Paseo's server.
+      // Answer those for threads and coordinators so the user only sees real decisions.
+      const tool = pluginToolInRequest(request);
+      if (tool) {
+        const handle = paseo.agents.ref(agent.id);
+        const labels = (await handle.refresh())?.agent.labels ?? {};
+        if (approvesPluginTool({ tool, labels, metadata: agent.metadata })) {
+          await handle.respondToPermission({
+            requestId: request.id,
+            response: { behavior: "allow" },
+          });
+          return;
+        }
+      }
       const thread = hostedThreadOf(agent.metadata);
       if (!thread) return;
       await wakeCoordinator({
