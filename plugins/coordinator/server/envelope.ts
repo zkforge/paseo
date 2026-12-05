@@ -4,11 +4,13 @@
  * and carries the body's `length`, so marker syntax a person types inside a body cannot forge one;
  * Paseo also marks a person's prompt that contains marker syntax.
  *
- * The coordinator uses the sender kind as a trust level: a person's message can direct it,
- * everything else is information.
+ * The coordinator uses the sender kind as a trust level (see trust.ts): a person's message can
+ * direct it, a schedule the person set up is context, everything else is information.
  */
 
-export type MessageTrust = "principal" | "relay";
+import { trustOfKind, type Trust } from "./trust.js";
+
+export type MessageTrust = Trust;
 
 export interface IncomingMessage {
   /** Paseo's message id when the prompt carried one. */
@@ -55,7 +57,7 @@ function toMessage(attributes: Map<string, string>, text: string): IncomingMessa
   return {
     paseoMessageId: attributes.get("message-id"),
     kind,
-    trust: kind === "user-message" ? "principal" : "relay",
+    trust: trustOfKind(kind),
     text,
     sourceAgentId: attributes.get("source-agent-id"),
     sourceAgentTitle: attributes.get("source-agent-title"),

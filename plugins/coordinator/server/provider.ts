@@ -13,6 +13,7 @@ import {
 } from "@getpaseo/plugin/server/provider";
 import { CoordinatorSession, newConversationId } from "./coordinator-session.js";
 import type { CoordinatorMode } from "./coordinator-tools.js";
+import type { InboxRouter } from "./inbox.js";
 import { createAnthropicClient, type LlmClient } from "./llm.js";
 import { createPaseoTools } from "./paseo-mcp.js";
 import { ProjectStore } from "./project-store.js";
@@ -88,6 +89,8 @@ function promptPartText(part: ProviderContent): string {
 export interface CoordinatorProviderOptions {
   /** Replaces the Claude API client, for tests. */
   createLlm?(settings: CoordinatorSettings): LlmClient;
+  /** The plugin's batching inbox; without one, the coordinator takes no part in batching. */
+  inbox?: InboxRouter;
 }
 
 export function createCoordinatorProvider(
@@ -116,6 +119,13 @@ export function createCoordinatorProvider(
         options,
       );
     },
+  };
+}
+
+function inboxFor(router: InboxRouter, projectKey: string) {
+  return {
+    touch: () => router.touch({ projectKey, source: "message" }),
+    drain: async () => (await router.drain(projectKey)).text,
   };
 }
 
@@ -177,6 +187,7 @@ function createConnection(
       keepRecentTurns: settings.keepRecentTurns,
       summaryModel: settings.summaryModel,
       memoryMaxChars: settings.memoryMaxChars,
+      ...(options.inbox ? { inbox: inboxFor(options.inbox, store.key) } : {}),
     });
     const persistence: ProviderPersistence = {
       version: 1,

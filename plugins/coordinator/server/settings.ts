@@ -41,6 +41,12 @@ export interface CoordinatorSettings {
    * tokens. `0` turns the hand-off off.
    */
   renewTokens: number;
+  /** No message, click or open project page for this many minutes means the user is away. */
+  awayMinutes: number;
+  /** A batched report waits at most this long for the batch's other threads to settle. */
+  batchMinutes: number;
+  /** While the user is away, one catch-up digest after this many minutes; 0 = only on return. */
+  catchUpMinutes: number;
 }
 
 const EFFORTS: ReadonlySet<string> = new Set<Effort>(["low", "medium", "high", "xhigh", "max"]);
@@ -69,5 +75,16 @@ export function resolveSettings(env: Readonly<Record<string, string>> = {}): Coo
     summaryModel: read("COORDINATOR_SUMMARY_MODEL") ?? SUMMARY_MODEL,
     memoryMaxChars: count("COORDINATOR_MEMORY_MAX_CHARS", 3000, 500),
     renewTokens: count("COORDINATOR_RENEW_TOKENS", 120_000),
+    awayMinutes: count("COORDINATOR_AWAY_MINUTES", 30, 1),
+    batchMinutes: count("COORDINATOR_BATCH_MINUTES", 10),
+    catchUpMinutes: count("COORDINATOR_CATCHUP_MINUTES", 120),
+  };
+}
+
+export function inboxSettings(settings: CoordinatorSettings) {
+  return {
+    awayMs: settings.awayMinutes * 60_000,
+    batchMs: settings.batchMinutes * 60_000,
+    catchUpMs: settings.catchUpMinutes * 60_000,
   };
 }

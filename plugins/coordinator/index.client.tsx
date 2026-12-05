@@ -6,6 +6,12 @@ import {
   transformEventToolCall,
   transformEventUserMessage,
 } from "./client/event-card.js";
+import {
+  DECISION_CARD_KIND,
+  DecisionCardView,
+  decisionCardSchema,
+  transformDecisionToolCall,
+} from "./client/decision-card.js";
 import { ProjectScreen } from "./client/project-screen.js";
 import { PROJECT_SCREEN, ProjectsSidebarItem } from "./client/sidebar-item.js";
 
@@ -31,6 +37,18 @@ export default function contribute(client: PluginClientContext) {
       id: "coordinator-event-text",
       query: { itemType: "user_message" },
       transform: transformEventUserMessage,
+    }),
+    // show_decision calls in the coordinator's chat render as the thread's decision card.
+    client.addTimelineTransformer({
+      id: "coordinator-decision",
+      query: { itemType: "tool_call" },
+      transform: transformDecisionToolCall,
+    }),
+    client.addTimelineRenderer({
+      kind: DECISION_CARD_KIND,
+      version: 1,
+      schema: decisionCardSchema,
+      Component: DecisionCardView,
     }),
     client.addTimelineRenderer({
       kind: EVENT_CARD_KIND,

@@ -4,7 +4,15 @@ import type { ToolDefinition } from "./llm.js";
 import type { PaseoTools } from "./paseo-mcp.js";
 import type { ProjectStore, ThreadRecord } from "./project-store.js";
 import { renderThreadBrief, type CitedMessage } from "./prompts.js";
+import {
+  answerDecision,
+  decisionCardToken,
+  getDecision,
+  listDecisions,
+  renderDecisionForModel,
+} from "./decisions.js";
 import { loadBoard, renderBoard } from "./thread-board.js";
+import { PRINCIPAL_ONLY_TOOLS, principalRefusal, type Trust } from "./trust.js";
 
 export const THREAD_LABELS = {
   project: "coord.project",
@@ -29,6 +37,11 @@ export interface ToolContext {
   resolveCitation?: (id: string) => Promise<string | undefined>;
   /** The highest child mode rank Paseo allows this coordinator, when lower than its mode's cap. */
   modeCeiling?: number;
+  /**
+   * The strongest trust among the messages that started this turn. Tools in PRINCIPAL_ONLY_TOOLS
+   * refuse unless it is principal. A function for coordinators that read it lazily.
+   */
+  turnTrust: Trust | (() => Promise<Trust>);
 }
 
 export interface ToolOutcome {
@@ -213,6 +226,8 @@ const createThread = defineTool({
       },
       ...(modeId ? { settings: { modeId } } : {}),
       ...(workspaceId ? { workspaceId } : {}),
+      // The plugin's turn and permission hooks report the thread through the batching inbox.
+      notifyOnFinish: false,
     })) as { agentId: string; workspaceId?: string };
 
     const now = new Date().toISOString();
@@ -227,6 +242,7 @@ const createThread = defineTool({
       ...((workspaceId ?? created.workspaceId)
         ? { workspaceId: workspaceId ?? created.workspaceId }
         : {}),
+      ...(paseo.callerAgentId ? { coordinatorAgentId: paseo.callerAgentId } : {}),
     };
     await context.store.putThread(record);
     return {
@@ -272,6 +288,7 @@ const sendToThread = defineTool({
       agentId: record.agentId,
       prompt,
       activeTurnBehavior: input.behavior ?? "queue",
+      notifyOnFinish: false,
     });
     await context.store.updateThread(record.id, (current) => {
       const { reported: _reported, lastEvent: _lastEvent, ...rest } = current;
@@ -373,6 +390,82 @@ const updateMemory = defineTool({
   },
 });
 
+const showDecision = defineTool({
+  name: "show_decision",
+  description:
+    "Put a thread's decision card in front of the user in this chat: its question, options with consequences, and the recommended one. The user answers by clicking; the choice goes straight to the thread. Do not restate the options after showing the card.",
+  input: z.object({
+    decision_id: z.string().describe("The decision id from a digest or the board."),
+  }),
+  async run(input, context) {
+    const decision = await getDecision(context.store, input.decision_id);
+    if (!decision) throw new Error(`Unknown decision: ${input.decision_id}`);
+    return {
+      content: `${renderDecisionForModel(decision)}\nShown to the user as a card. End your turn; the user's click answers the thread directly.`,
+      summary: `${decisionCardToken(context.store.key, decision.id)} ${decision.status}`,
+    };
+  },
+});
+
+const answerDecisionTool = defineTool({
+  name: "answer_decision",
+  description:
+    "Answer a thread's open decision for the user, only when the user's own message in this turn says which option they want. Cite that message. Refused in turns no user message started.",
+  input: z.object({
+    decision_id: z.string(),
+    choice: z.number().int().min(0).describe("Index of the chosen option, from 0."),
+    cite_message_ids: z.array(z.string()).min(1).describe("The user's message that picked it."),
+  }),
+  async run(input, context) {
+    const paseo = requirePaseo(context);
+    const cited = await citeMessages(input.cite_message_ids, context);
+    const result = await answerDecision(context.store, {
+      id: input.decision_id,
+      choice: input.choice,
+      by: "coordinator",
+    });
+    if (!result.ok) throw new Error(result.reason);
+    const prompt = [
+      ...cited.map(
+        (message) => `<cited author="user" id="${message.id}">\n${message.text}\n</cited>`,
+      ),
+      `The user answered your decision card through the coordinator:\n${result.message}`,
+    ].join("\n\n");
+    await paseo.call("send_agent_prompt", {
+      agentId: result.decision.threadAgentId,
+      prompt,
+      activeTurnBehavior: "queue",
+      notifyOnFinish: false,
+    });
+    await clearThreadReport(context, result.decision.threadId);
+    return {
+      content: `Answered ${result.decision.id} with option ${input.choice}; sent to the thread.`,
+      summary: `${decisionCardToken(context.store.key, result.decision.id)} answered`,
+    };
+  },
+});
+
+const listDecisionsTool = defineTool({
+  name: "list_decisions",
+  description: "List decision cards threads posted that the user has not answered yet.",
+  input: z.object({}),
+  async run(_input, context) {
+    const open = await listDecisions(context.store, { status: "open" });
+    return {
+      content: open.length ? open.map(renderDecisionForModel).join("\n") : "(no open decisions)",
+      summary: `${open.length} open decision(s)`,
+    };
+  },
+});
+
+/** A thread that got a new instruction is no longer waiting on what it reported. */
+async function clearThreadReport(context: ToolContext, threadId: string): Promise<void> {
+  await context.store.updateThread(threadId, (current) => {
+    const { reported: _reported, lastEvent: _lastEvent, ...rest } = current;
+    return { ...rest, resolvedAt: undefined };
+  });
+}
+
 const updateRules = defineTool({
   name: "update_project_rules",
   description:
@@ -393,6 +486,9 @@ export const COORDINATOR_TOOLS: readonly RegisteredTool[] = [
   readMemory,
   updateMemory,
   updateRules,
+  showDecision,
+  answerDecisionTool,
+  listDecisionsTool,
 ];
 
 function toInputSchema(schema: z.ZodType): Record<string, unknown> {
@@ -421,6 +517,17 @@ export async function runCoordinatorTool(
       isError: true,
       summary: `${name}: invalid input`,
     };
+  }
+  if (PRINCIPAL_ONLY_TOOLS.has(name)) {
+    const trust =
+      typeof context.turnTrust === "function" ? await context.turnTrust() : context.turnTrust;
+    if (trust !== "principal") {
+      return {
+        content: principalRefusal(name, trust),
+        isError: true,
+        summary: `${name} refused: turn started by ${trust} message`,
+      };
+    }
   }
   try {
     return await tool.run(parsed.data, context);

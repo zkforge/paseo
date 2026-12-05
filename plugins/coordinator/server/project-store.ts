@@ -15,6 +15,8 @@ import { z } from "zod";
  *     summary.md            rolling summary of the coordinator's older turns; same hash rule
  *     metrics.jsonl         one line per model request: prompt tokens, compactions
  *     coordinators.json     hand-offs between coordinator agents (old id -> successor id)
+ *     inbox.json            thread events held for a batched report, and the user's presence
+ *     decisions/<id>.json   decision cards threads posted for the user
  *     threads/<id>.json     one record per thread the coordinator opened
  *     conversations/<id>.json  the coordinator's model transcript
  *     conversations/<id>.archive.jsonl  messages compaction took out of the transcript, in order
@@ -44,6 +46,8 @@ const threadRecordSchema = z.object({
     .object({ status: reportedStatusSchema, summary: z.string(), at: z.string() })
     .optional(),
   resolvedAt: z.string().optional(),
+  /** The coordinator agent that opened the thread; its events wake that agent (or its successor). */
+  coordinatorAgentId: z.string().optional(),
 });
 export type ThreadRecord = z.infer<typeof threadRecordSchema>;
 
@@ -263,6 +267,46 @@ export class ProjectStore {
     let current = agentId;
     for (let hops = 0; hops < 100 && successors[current]; hops += 1) current = successors[current]!;
     return current;
+  }
+
+  // Small JSON state files (inbox, decisions) --------------------------------------------------
+
+  private jsonFile(name: string): string {
+    if (!/^[a-zA-Z0-9_-]+(\/[a-zA-Z0-9_-]+)?$/.test(name)) throw new Error(`Invalid name: ${name}`);
+    return path.join(this.dir, `${name}.json`);
+  }
+
+  async readJson<T>(name: string): Promise<T | null> {
+    const text = await readText(this.jsonFile(name));
+    return text === null ? null : (JSON.parse(text) as T);
+  }
+
+  /** Read-modify-write under the file lock. `change` gets null when the file does not exist. */
+  async updateJson<T>(name: string, change: (current: T | null) => T): Promise<T> {
+    const file = this.jsonFile(name);
+    return withLock(file, async () => {
+      const text = await readText(file);
+      const next = change(text === null ? null : (JSON.parse(text) as T));
+      await writeAtomic(file, `${JSON.stringify(next, null, 2)}\n`);
+      return next;
+    });
+  }
+
+  /** Every `<dir>/*.json` file, parsed; unreadable files are skipped. */
+  async listJson<T>(dir: string): Promise<T[]> {
+    let names: string[];
+    try {
+      names = await readdir(path.join(this.dir, dir));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    }
+    const values = await Promise.all(
+      names
+        .filter((name) => name.endsWith(".json"))
+        .map((name) => this.readJson<T>(`${dir}/${name.slice(0, -5)}`).catch(() => null)),
+    );
+    return values.filter((value): value is NonNullable<typeof value> => value !== null);
   }
 
   // Threads -------------------------------------------------------------------------------------
