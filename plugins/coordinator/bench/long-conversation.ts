@@ -19,6 +19,11 @@
  * (system + tools + messages; cached or not — the whole prompt the model reads).
  *   --api      exact counts from POST /v1/messages/count_tokens for the coordinator model, and the
  *              summaries are written by the real summary model (claude-haiku-5-5 by default).
+ *   --codex    no API key: real GPT counts through the Codex CLI signed in with a ChatGPT plan.
+ *              The summaries come from BENCH_CODEX_MODEL (default gpt-6-luna). Every request is
+ *              counted with the offline estimate scaled by a GPT/estimate ratio measured on
+ *              calibration texts; every BENCH_SAMPLE_EVERY-th turn one request per arm is measured
+ *              directly (Codex input_tokens minus Codex's own fixed overhead).
  *   (default)  an offline estimate (CJK ≈ 1 token/char, other text ≈ 3.5 chars/token) and an
  *              extractive stand-in for the summary model. Use it to check the harness, not to quote.
  *
@@ -40,14 +45,22 @@ import {
 import type { PaseoTools } from "../server/paseo-mcp.js";
 import { ProjectStore } from "../server/project-store.js";
 import { DEFAULT_MODEL, SUMMARY_MODEL } from "../server/settings.js";
+import { CodexRunner, codexSummaryClient, serializeRequest } from "./codex.js";
 
 const args = new Set(process.argv.slice(2));
 const useApi = args.has("--api");
+/** ChatGPT subscription through the Codex CLI: real GPT token counts and summaries, no API key. */
+const useCodex = args.has("--codex");
+const CODEX_MODEL = process.env.BENCH_CODEX_MODEL ?? "gpt-6-luna";
+/** Every this many turns, one request per arm is measured for real through Codex. */
+const SAMPLE_EVERY = Number(process.env.BENCH_SAMPLE_EVERY ?? 10);
 const TURNS = Number(process.env.BENCH_TURNS ?? 80);
 const BUDGET = Number(process.env.BENCH_BUDGET ?? 24_000);
 const KEEP_TURNS = Number(process.env.BENCH_KEEP_TURNS ?? 6);
 const MODEL = process.env.BENCH_MODEL ?? DEFAULT_MODEL;
-const SUMMARY = process.env.BENCH_SUMMARY_MODEL ?? SUMMARY_MODEL;
+const SUMMARY = useCodex
+  ? `codex:${CODEX_MODEL}`
+  : (process.env.BENCH_SUMMARY_MODEL ?? SUMMARY_MODEL);
 
 // --- A deterministic conversation ----------------------------------------------------------------
 
@@ -194,14 +207,18 @@ function fakePaseo(): PaseoTools {
 
 type Counter = (request: LlmRequest) => Promise<number>;
 
-function offlineCounter(): Counter {
+/** The offline estimate, optionally scaled by a ratio measured against a real tokenizer. */
+function offlineCounter(ratio = 1): Counter {
   const tools = estimateTokens(JSON.stringify(COORDINATOR_TOOL_DEFINITIONS));
   return async (request) =>
-    estimateTokens(request.system) +
-    tools +
-    request.messages.reduce(
-      (total, message) => total + estimateTokens(messageText(message)) + 4,
-      0,
+    Math.round(
+      ratio *
+        (estimateTokens(request.system) +
+          tools +
+          request.messages.reduce(
+            (total, message) => total + estimateTokens(messageText(message)) + 4,
+            0,
+          )),
     );
 }
 
@@ -252,6 +269,10 @@ interface RequestRecord {
   round: number;
   promptTokens: number;
   messages: number;
+  /** Set on sampled requests in --codex runs: the request's text, measured after the arm. */
+  sample?: string;
+  /** Real GPT input tokens of `sample`, from Codex's usage minus its fixed overhead. */
+  measuredTokens?: number;
 }
 
 function scriptedCoordinator(input: {
@@ -287,12 +308,14 @@ function scriptedCoordinator(input: {
       const isToolResult =
         Array.isArray(last.content) && last.content.some((block) => block.type === "tool_result");
       round = isToolResult ? round + 1 : 1;
+      const sampled = useCodex && round === 1 && client.turn % SAMPLE_EVERY === 0;
       input.records.push({
         arm: input.arm,
         turn: client.turn,
         round,
         promptTokens,
         messages: request.messages.length,
+        ...(sampled ? { sample: serializeRequest(request) } : {}),
       });
       const step = input.script[client.turn - 1]!;
       const usage = { input_tokens: promptTokens, output_tokens: 200 };
@@ -408,36 +431,155 @@ function pct(part: number, whole: number): string {
   return change >= 0 ? `${change.toFixed(1)}% lower` : `${(-change).toFixed(1)}% higher`;
 }
 
-async function main() {
+/** Measures the GPT/estimate ratio on two request-shaped texts taken from the script. */
+async function calibrate(
+  codex: CodexRunner,
+  overhead: number,
+  script: ScriptedTurn[],
+): Promise<number> {
+  const texts = [8, 30].map((turns) =>
+    script
+      .slice(0, turns)
+      .map((step) => `${step.prompt}\n${JSON.stringify(step.toolCalls)}\n${step.reply}`)
+      .join("\n\n"),
+  );
+  let real = 0;
+  let estimate = 0;
+  for (const text of texts) {
+    real += await codex.countTokens(text, overhead);
+    estimate += estimateTokens(text);
+  }
+  return real / estimate;
+}
+
+/** Markdown rows comparing the directly measured requests of two arms. */
+function measuredTable(none: RequestRecord[], compaction: RequestRecord[]): string[] {
+  const byTurn = new Map(
+    compaction.filter((r) => r.measuredTokens !== undefined).map((r) => [r.turn, r]),
+  );
+  const pairs = none
+    .filter((r) => r.measuredTokens !== undefined && byTurn.has(r.turn))
+    .map((r) => [r, byTurn.get(r.turn)!] as const);
+  if (pairs.length === 0) return [];
+  const mean = (values: number[]) => Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+  const noneMean = mean(pairs.map(([a]) => a.measuredTokens!));
+  const compactionMean = mean(pairs.map(([, b]) => b.measuredTokens!));
+  const late = pairs.filter(([a]) => a.turn > TURNS - 20);
+  return [
+    "## Directly measured requests (GPT tokens via Codex)",
+    "",
+    "| turn | none | compaction |",
+    "| ---: | ---: | ---: |",
+    ...pairs.map(([a, b]) => `| ${a.turn} | ${a.measuredTokens} | ${b.measuredTokens} |`),
+    "",
+    `Measured mean: none ${noneMean}, compaction ${compactionMean} (${pct(compactionMean, noneMean)}).` +
+      (late.length
+        ? ` Last 20 turns: none ${mean(late.map(([a]) => a.measuredTokens!))}, compaction ${mean(late.map(([, b]) => b.measuredTokens!))}.`
+        : ""),
+    "",
+  ];
+}
+
+interface Setup {
+  mode: "api" | "codex" | "offline";
+  count: Counter;
+  summaryLlm: LlmClient | null;
+  codex: CodexRunner | null;
+  overhead: number;
+  /** One line each for the report header. */
+  coordinatorLine: string;
+  summaryLine: string;
+  countsLine: string;
+}
+
+async function setupApi(): Promise<Setup> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (useApi && !apiKey) throw new Error("--api needs ANTHROPIC_API_KEY");
+  if (!apiKey) throw new Error("--api needs ANTHROPIC_API_KEY");
   const baseUrl = (process.env.ANTHROPIC_BASE_URL ?? "https://api.anthropic.com").replace(
     /\/+$/,
     "",
   );
-  const count = useApi ? apiCounter(apiKey!, baseUrl) : offlineCounter();
-  const summaryLlm = useApi
-    ? createAnthropicClient({ apiKey: apiKey!, baseUrl, fallbacks: false })
-    : null;
+  return {
+    mode: "api",
+    count: apiCounter(apiKey, baseUrl),
+    summaryLlm: createAnthropicClient({ apiKey, baseUrl, fallbacks: false }),
+    codex: null,
+    overhead: 0,
+    coordinatorLine: MODEL,
+    summaryLine: SUMMARY,
+    countsLine: "POST /v1/messages/count_tokens (exact, whole prompt incl. system and tools)",
+  };
+}
+
+async function setupCodex(script: ScriptedTurn[]): Promise<Setup> {
+  const codex = new CodexRunner(CODEX_MODEL);
+  const overhead = await codex.measureOverhead();
+  const ratio = await calibrate(codex, overhead, script);
+  console.error(`codex overhead ${overhead} tokens; GPT tokens / estimate = ${ratio.toFixed(3)}`);
+  return {
+    mode: "codex",
+    count: offlineCounter(ratio),
+    summaryLlm: codexSummaryClient(codex, overhead),
+    codex,
+    overhead,
+    coordinatorLine: "scripted replies, prompt sizes counted in GPT tokens",
+    summaryLine: `${CODEX_MODEL} via codex exec (ChatGPT subscription)`,
+    countsLine: `GPT tokens. Every request: offline estimate × ${ratio.toFixed(3)}, the GPT/estimate ratio measured through Codex on two calibration texts. Every ${SAMPLE_EVERY}th turn one request per arm is measured directly: Codex input_tokens minus Codex's own fixed overhead of ${overhead} tokens`,
+  };
+}
+
+function setupOffline(): Setup {
+  return {
+    mode: "offline",
+    count: offlineCounter(),
+    summaryLlm: null,
+    codex: null,
+    overhead: 0,
+    coordinatorLine: MODEL,
+    summaryLine: "offline extractive stand-in",
+    countsLine: "offline estimate (CJK 1/char, other 3.5 chars/token) — not for quoting",
+  };
+}
+
+/** Real GPT counts for the sampled requests of the two arms the headline compares. */
+async function measureSamples(setup: Setup, arms: Array<{ records: RequestRecord[] }>) {
+  for (const [index, arm] of arms.entries()) {
+    for (const record of arm.records) {
+      if (record.sample === undefined) continue;
+      if (setup.codex && index !== 1) {
+        record.measuredTokens = await setup.codex.countTokens(record.sample, setup.overhead);
+        console.error(`measured ${record.arm} turn ${record.turn}: ${record.measuredTokens}`);
+      }
+      delete record.sample;
+    }
+  }
+}
+
+async function main() {
   const script = buildScript(TURNS);
+  let setup = setupOffline();
+  if (useApi) setup = await setupApi();
+  else if (useCodex) setup = await setupCodex(script);
+  const { count, summaryLlm, mode } = setup;
 
   const arms = [];
   for (const arm of ["none", "trim", "compaction"] as const)
     arms.push(await runArm(arm, script, count, summaryLlm));
+  await measureSamples(setup, arms);
   const [none, trim, compaction] = arms.map((arm) => arm.result) as [
     ArmResult,
     ArmResult,
     ArmResult,
   ];
 
-  const mode = useApi ? "api" : "offline";
+  const measured = setup.codex ? measuredTable(arms[0]!.records, arms[2]!.records) : [];
   const header = [
     `# Coordinator context benchmark (${mode})`,
     "",
     `- Date: ${new Date().toISOString()}`,
     `- Conversation: ${TURNS} turns (${TURNS / 2} user requests, ${TURNS / 2} thread reports), ${none.requests} coordinator model requests per arm`,
-    `- Coordinator model: ${MODEL}; summary model: ${useApi ? SUMMARY : "offline extractive stand-in"}`,
-    `- Token counts: ${useApi ? "POST /v1/messages/count_tokens (exact, whole prompt incl. system and tools)" : "offline estimate (CJK 1/char, other 3.5 chars/token) — not for quoting"}`,
+    `- Coordinator model: ${setup.coordinatorLine}; summary model: ${setup.summaryLine}`,
+    `- Token counts: ${setup.countsLine}`,
     `- Compaction: budget ${BUDGET} tokens, keep ${KEEP_TURNS} recent turns`,
     "",
     "| arm | mean prompt tokens / request | mean, last 20 turns | p95 | max | total prompt tokens | compactions | summary-model tokens in / out |",
@@ -450,6 +592,7 @@ async function main() {
     `Compaction vs none: mean prompt per request ${pct(compaction.meanPromptTokens, none.meanPromptTokens)}; last 20 turns ${pct(compaction.meanLast20Turns, none.meanLast20Turns)}; total input incl. summary-model calls ${pct(compaction.totalPromptTokens + compaction.summaryPromptTokens, none.totalPromptTokens)}.`,
     `Compaction vs trim (previous behaviour): last 20 turns ${pct(compaction.meanLast20Turns, trim.meanLast20Turns)}, max ${pct(compaction.maxPromptTokens, trim.maxPromptTokens)}. Trim keeps no summary, so what it drops is lost to the model.`,
     "",
+    ...measured,
     "## Final summary.md (compaction arm)",
     "",
     "```",
