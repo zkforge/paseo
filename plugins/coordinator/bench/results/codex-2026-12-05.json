@@ -1,0 +1,3430 @@
+{
+  "mode": "codex",
+  "turns": 80,
+  "budget": 24000,
+  "keepTurns": 6,
+  "model": "claude-opus-5-5",
+  "summaryModel": "codex:gpt-6-luna",
+  "arms": [
+    {
+      "arm": "none",
+      "requests": 160,
+      "meanPromptTokens": 22504,
+      "meanLast20Turns": 38744,
+      "p95PromptTokens": 42133,
+      "maxPromptTokens": 44495,
+      "totalPromptTokens": 3600675,
+      "compactions": 0,
+      "summaryPromptTokens": 0,
+      "summaryOutputTokens": 0,
+      "finalMemoryChars": 0,
+      "finalSummaryChars": 0
+    },
+    {
+      "arm": "trim",
+      "requests": 160,
+      "meanPromptTokens": 16195,
+      "meanLast20Turns": 13508,
+      "p95PromptTokens": 32554,
+      "maxPromptTokens": 33995,
+      "totalPromptTokens": 2591238,
+      "compactions": 0,
+      "summaryPromptTokens": 0,
+      "summaryOutputTokens": 0,
+      "finalMemoryChars": 0,
+      "finalSummaryChars": 0
+    },
+    {
+      "arm": "compaction",
+      "requests": 160,
+      "meanPromptTokens": 13372,
+      "meanLast20Turns": 17655,
+      "p95PromptTokens": 23003,
+      "maxPromptTokens": 24281,
+      "totalPromptTokens": 2139495,
+      "compactions": 2,
+      "summaryPromptTokens": 40392,
+      "summaryOutputTokens": 1116,
+      "finalMemoryChars": 89,
+      "finalSummaryChars": 1049
+    }
+  ],
+  "requests": [
+    {
+      "arm": "none",
+      "turn": 1,
+      "round": 1,
+      "promptTokens": 1542,
+      "messages": 1
+    },
+    {
+      "arm": "none",
+      "turn": 1,
+      "round": 2,
+      "promptTokens": 1693,
+      "messages": 3
+    },
+    {
+      "arm": "none",
+      "turn": 2,
+      "round": 1,
+      "promptTokens": 2201,
+      "messages": 5
+    },
+    {
+      "arm": "none",
+      "turn": 2,
+      "round": 2,
+      "promptTokens": 2340,
+      "messages": 7
+    },
+    {
+      "arm": "none",
+      "turn": 3,
+      "round": 1,
+      "promptTokens": 2546,
+      "messages": 9
+    },
+    {
+      "arm": "none",
+      "turn": 3,
+      "round": 2,
+      "promptTokens": 2699,
+      "messages": 11
+    },
+    {
+      "arm": "none",
+      "turn": 4,
+      "round": 1,
+      "promptTokens": 3216,
+      "messages": 13
+    },
+    {
+      "arm": "none",
+      "turn": 4,
+      "round": 2,
+      "promptTokens": 3351,
+      "messages": 15
+    },
+    {
+      "arm": "none",
+      "turn": 5,
+      "round": 1,
+      "promptTokens": 3543,
+      "messages": 17
+    },
+    {
+      "arm": "none",
+      "turn": 5,
+      "round": 2,
+      "promptTokens": 3700,
+      "messages": 19
+    },
+    {
+      "arm": "none",
+      "turn": 6,
+      "round": 1,
+      "promptTokens": 4247,
+      "messages": 21
+    },
+    {
+      "arm": "none",
+      "turn": 6,
+      "round": 2,
+      "promptTokens": 4388,
+      "messages": 23
+    },
+    {
+      "arm": "none",
+      "turn": 7,
+      "round": 1,
+      "promptTokens": 4576,
+      "messages": 25
+    },
+    {
+      "arm": "none",
+      "turn": 7,
+      "round": 2,
+      "promptTokens": 4728,
+      "messages": 27
+    },
+    {
+      "arm": "none",
+      "turn": 8,
+      "round": 1,
+      "promptTokens": 5217,
+      "messages": 29
+    },
+    {
+      "arm": "none",
+      "turn": 8,
+      "round": 2,
+      "promptTokens": 5387,
+      "messages": 31
+    },
+    {
+      "arm": "none",
+      "turn": 9,
+      "round": 1,
+      "promptTokens": 5575,
+      "messages": 33
+    },
+    {
+      "arm": "none",
+      "turn": 9,
+      "round": 2,
+      "promptTokens": 5717,
+      "messages": 35
+    },
+    {
+      "arm": "none",
+      "turn": 10,
+      "round": 1,
+      "promptTokens": 6198,
+      "messages": 37,
+      "measuredTokens": 6211
+    },
+    {
+      "arm": "none",
+      "turn": 10,
+      "round": 2,
+      "promptTokens": 6356,
+      "messages": 39
+    },
+    {
+      "arm": "none",
+      "turn": 11,
+      "round": 1,
+      "promptTokens": 6543,
+      "messages": 41
+    },
+    {
+      "arm": "none",
+      "turn": 11,
+      "round": 2,
+      "promptTokens": 6682,
+      "messages": 43
+    },
+    {
+      "arm": "none",
+      "turn": 12,
+      "round": 1,
+      "promptTokens": 7162,
+      "messages": 45
+    },
+    {
+      "arm": "none",
+      "turn": 12,
+      "round": 2,
+      "promptTokens": 7318,
+      "messages": 47
+    },
+    {
+      "arm": "none",
+      "turn": 13,
+      "round": 1,
+      "promptTokens": 7513,
+      "messages": 49
+    },
+    {
+      "arm": "none",
+      "turn": 13,
+      "round": 2,
+      "promptTokens": 7662,
+      "messages": 51
+    },
+    {
+      "arm": "none",
+      "turn": 14,
+      "round": 1,
+      "promptTokens": 8127,
+      "messages": 53
+    },
+    {
+      "arm": "none",
+      "turn": 14,
+      "round": 2,
+      "promptTokens": 8298,
+      "messages": 55
+    },
+    {
+      "arm": "none",
+      "turn": 15,
+      "round": 1,
+      "promptTokens": 8480,
+      "messages": 57
+    },
+    {
+      "arm": "none",
+      "turn": 15,
+      "round": 2,
+      "promptTokens": 8627,
+      "messages": 59
+    },
+    {
+      "arm": "none",
+      "turn": 16,
+      "round": 1,
+      "promptTokens": 9070,
+      "messages": 61
+    },
+    {
+      "arm": "none",
+      "turn": 16,
+      "round": 2,
+      "promptTokens": 9221,
+      "messages": 63
+    },
+    {
+      "arm": "none",
+      "turn": 17,
+      "round": 1,
+      "promptTokens": 9412,
+      "messages": 65
+    },
+    {
+      "arm": "none",
+      "turn": 17,
+      "round": 2,
+      "promptTokens": 9552,
+      "messages": 67
+    },
+    {
+      "arm": "none",
+      "turn": 18,
+      "round": 1,
+      "promptTokens": 10061,
+      "messages": 69
+    },
+    {
+      "arm": "none",
+      "turn": 18,
+      "round": 2,
+      "promptTokens": 10205,
+      "messages": 71
+    },
+    {
+      "arm": "none",
+      "turn": 19,
+      "round": 1,
+      "promptTokens": 10394,
+      "messages": 73
+    },
+    {
+      "arm": "none",
+      "turn": 19,
+      "round": 2,
+      "promptTokens": 10541,
+      "messages": 75
+    },
+    {
+      "arm": "none",
+      "turn": 20,
+      "round": 1,
+      "promptTokens": 11064,
+      "messages": 77,
+      "measuredTokens": 11350
+    },
+    {
+      "arm": "none",
+      "turn": 20,
+      "round": 2,
+      "promptTokens": 11203,
+      "messages": 79
+    },
+    {
+      "arm": "none",
+      "turn": 21,
+      "round": 1,
+      "promptTokens": 11388,
+      "messages": 81
+    },
+    {
+      "arm": "none",
+      "turn": 21,
+      "round": 2,
+      "promptTokens": 11667,
+      "messages": 83
+    },
+    {
+      "arm": "none",
+      "turn": 22,
+      "round": 1,
+      "promptTokens": 12625,
+      "messages": 85
+    },
+    {
+      "arm": "none",
+      "turn": 22,
+      "round": 2,
+      "promptTokens": 12917,
+      "messages": 87
+    },
+    {
+      "arm": "none",
+      "turn": 23,
+      "round": 1,
+      "promptTokens": 13118,
+      "messages": 89
+    },
+    {
+      "arm": "none",
+      "turn": 23,
+      "round": 2,
+      "promptTokens": 13267,
+      "messages": 91
+    },
+    {
+      "arm": "none",
+      "turn": 24,
+      "round": 1,
+      "promptTokens": 13669,
+      "messages": 93
+    },
+    {
+      "arm": "none",
+      "turn": 24,
+      "round": 2,
+      "promptTokens": 13823,
+      "messages": 95
+    },
+    {
+      "arm": "none",
+      "turn": 25,
+      "round": 1,
+      "promptTokens": 14009,
+      "messages": 97
+    },
+    {
+      "arm": "none",
+      "turn": 25,
+      "round": 2,
+      "promptTokens": 14150,
+      "messages": 99
+    },
+    {
+      "arm": "none",
+      "turn": 26,
+      "round": 1,
+      "promptTokens": 14642,
+      "messages": 101
+    },
+    {
+      "arm": "none",
+      "turn": 26,
+      "round": 2,
+      "promptTokens": 14788,
+      "messages": 103
+    },
+    {
+      "arm": "none",
+      "turn": 27,
+      "round": 1,
+      "promptTokens": 14980,
+      "messages": 105
+    },
+    {
+      "arm": "none",
+      "turn": 27,
+      "round": 2,
+      "promptTokens": 15133,
+      "messages": 107
+    },
+    {
+      "arm": "none",
+      "turn": 28,
+      "round": 1,
+      "promptTokens": 15520,
+      "messages": 109
+    },
+    {
+      "arm": "none",
+      "turn": 28,
+      "round": 2,
+      "promptTokens": 15674,
+      "messages": 111
+    },
+    {
+      "arm": "none",
+      "turn": 29,
+      "round": 1,
+      "promptTokens": 15872,
+      "messages": 113
+    },
+    {
+      "arm": "none",
+      "turn": 29,
+      "round": 2,
+      "promptTokens": 16166,
+      "messages": 115
+    },
+    {
+      "arm": "none",
+      "turn": 30,
+      "round": 1,
+      "promptTokens": 17136,
+      "messages": 117,
+      "measuredTokens": 17730
+    },
+    {
+      "arm": "none",
+      "turn": 30,
+      "round": 2,
+      "promptTokens": 17415,
+      "messages": 119
+    },
+    {
+      "arm": "none",
+      "turn": 31,
+      "round": 1,
+      "promptTokens": 17606,
+      "messages": 121
+    },
+    {
+      "arm": "none",
+      "turn": 31,
+      "round": 2,
+      "promptTokens": 17748,
+      "messages": 123
+    },
+    {
+      "arm": "none",
+      "turn": 32,
+      "round": 1,
+      "promptTokens": 18147,
+      "messages": 125
+    },
+    {
+      "arm": "none",
+      "turn": 32,
+      "round": 2,
+      "promptTokens": 18293,
+      "messages": 127
+    },
+    {
+      "arm": "none",
+      "turn": 33,
+      "round": 1,
+      "promptTokens": 18491,
+      "messages": 129
+    },
+    {
+      "arm": "none",
+      "turn": 33,
+      "round": 2,
+      "promptTokens": 18640,
+      "messages": 131
+    },
+    {
+      "arm": "none",
+      "turn": 34,
+      "round": 1,
+      "promptTokens": 19068,
+      "messages": 133
+    },
+    {
+      "arm": "none",
+      "turn": 34,
+      "round": 2,
+      "promptTokens": 19215,
+      "messages": 135
+    },
+    {
+      "arm": "none",
+      "turn": 35,
+      "round": 1,
+      "promptTokens": 19406,
+      "messages": 137
+    },
+    {
+      "arm": "none",
+      "turn": 35,
+      "round": 2,
+      "promptTokens": 19552,
+      "messages": 139
+    },
+    {
+      "arm": "none",
+      "turn": 36,
+      "round": 1,
+      "promptTokens": 20046,
+      "messages": 141
+    },
+    {
+      "arm": "none",
+      "turn": 36,
+      "round": 2,
+      "promptTokens": 20187,
+      "messages": 143
+    },
+    {
+      "arm": "none",
+      "turn": 37,
+      "round": 1,
+      "promptTokens": 20366,
+      "messages": 145
+    },
+    {
+      "arm": "none",
+      "turn": 37,
+      "round": 2,
+      "promptTokens": 20508,
+      "messages": 147
+    },
+    {
+      "arm": "none",
+      "turn": 38,
+      "round": 1,
+      "promptTokens": 20939,
+      "messages": 149
+    },
+    {
+      "arm": "none",
+      "turn": 38,
+      "round": 2,
+      "promptTokens": 21072,
+      "messages": 151
+    },
+    {
+      "arm": "none",
+      "turn": 39,
+      "round": 1,
+      "promptTokens": 21256,
+      "messages": 153
+    },
+    {
+      "arm": "none",
+      "turn": 39,
+      "round": 2,
+      "promptTokens": 21402,
+      "messages": 155
+    },
+    {
+      "arm": "none",
+      "turn": 40,
+      "round": 1,
+      "promptTokens": 21858,
+      "messages": 157,
+      "measuredTokens": 22647
+    },
+    {
+      "arm": "none",
+      "turn": 40,
+      "round": 2,
+      "promptTokens": 21999,
+      "messages": 159
+    },
+    {
+      "arm": "none",
+      "turn": 41,
+      "round": 1,
+      "promptTokens": 22190,
+      "messages": 161
+    },
+    {
+      "arm": "none",
+      "turn": 41,
+      "round": 2,
+      "promptTokens": 22330,
+      "messages": 163
+    },
+    {
+      "arm": "none",
+      "turn": 42,
+      "round": 1,
+      "promptTokens": 22838,
+      "messages": 165
+    },
+    {
+      "arm": "none",
+      "turn": 42,
+      "round": 2,
+      "promptTokens": 23003,
+      "messages": 167
+    },
+    {
+      "arm": "none",
+      "turn": 43,
+      "round": 1,
+      "promptTokens": 23190,
+      "messages": 169
+    },
+    {
+      "arm": "none",
+      "turn": 43,
+      "round": 2,
+      "promptTokens": 23336,
+      "messages": 171
+    },
+    {
+      "arm": "none",
+      "turn": 44,
+      "round": 1,
+      "promptTokens": 23773,
+      "messages": 173
+    },
+    {
+      "arm": "none",
+      "turn": 44,
+      "round": 2,
+      "promptTokens": 23928,
+      "messages": 175
+    },
+    {
+      "arm": "none",
+      "turn": 45,
+      "round": 1,
+      "promptTokens": 24127,
+      "messages": 177
+    },
+    {
+      "arm": "none",
+      "turn": 45,
+      "round": 2,
+      "promptTokens": 24276,
+      "messages": 179
+    },
+    {
+      "arm": "none",
+      "turn": 46,
+      "round": 1,
+      "promptTokens": 24659,
+      "messages": 181
+    },
+    {
+      "arm": "none",
+      "turn": 46,
+      "round": 2,
+      "promptTokens": 24813,
+      "messages": 183
+    },
+    {
+      "arm": "none",
+      "turn": 47,
+      "round": 1,
+      "promptTokens": 24990,
+      "messages": 185
+    },
+    {
+      "arm": "none",
+      "turn": 47,
+      "round": 2,
+      "promptTokens": 25129,
+      "messages": 187
+    },
+    {
+      "arm": "none",
+      "turn": 48,
+      "round": 1,
+      "promptTokens": 25639,
+      "messages": 189
+    },
+    {
+      "arm": "none",
+      "turn": 48,
+      "round": 2,
+      "promptTokens": 25789,
+      "messages": 191
+    },
+    {
+      "arm": "none",
+      "turn": 49,
+      "round": 1,
+      "promptTokens": 25987,
+      "messages": 193
+    },
+    {
+      "arm": "none",
+      "turn": 49,
+      "round": 2,
+      "promptTokens": 26271,
+      "messages": 195
+    },
+    {
+      "arm": "none",
+      "turn": 50,
+      "round": 1,
+      "promptTokens": 27226,
+      "messages": 197,
+      "measuredTokens": 28044
+    },
+    {
+      "arm": "none",
+      "turn": 50,
+      "round": 2,
+      "promptTokens": 27524,
+      "messages": 199
+    },
+    {
+      "arm": "none",
+      "turn": 51,
+      "round": 1,
+      "promptTokens": 27710,
+      "messages": 201
+    },
+    {
+      "arm": "none",
+      "turn": 51,
+      "round": 2,
+      "promptTokens": 27998,
+      "messages": 203
+    },
+    {
+      "arm": "none",
+      "turn": 52,
+      "round": 1,
+      "promptTokens": 28928,
+      "messages": 205
+    },
+    {
+      "arm": "none",
+      "turn": 52,
+      "round": 2,
+      "promptTokens": 29229,
+      "messages": 207
+    },
+    {
+      "arm": "none",
+      "turn": 53,
+      "round": 1,
+      "promptTokens": 29413,
+      "messages": 209
+    },
+    {
+      "arm": "none",
+      "turn": 53,
+      "round": 2,
+      "promptTokens": 29558,
+      "messages": 211
+    },
+    {
+      "arm": "none",
+      "turn": 54,
+      "round": 1,
+      "promptTokens": 29979,
+      "messages": 213
+    },
+    {
+      "arm": "none",
+      "turn": 54,
+      "round": 2,
+      "promptTokens": 30121,
+      "messages": 215
+    },
+    {
+      "arm": "none",
+      "turn": 55,
+      "round": 1,
+      "promptTokens": 30310,
+      "messages": 217
+    },
+    {
+      "arm": "none",
+      "turn": 55,
+      "round": 2,
+      "promptTokens": 30597,
+      "messages": 219
+    },
+    {
+      "arm": "none",
+      "turn": 56,
+      "round": 1,
+      "promptTokens": 31570,
+      "messages": 221
+    },
+    {
+      "arm": "none",
+      "turn": 56,
+      "round": 2,
+      "promptTokens": 31840,
+      "messages": 223
+    },
+    {
+      "arm": "none",
+      "turn": 57,
+      "round": 1,
+      "promptTokens": 32027,
+      "messages": 225
+    },
+    {
+      "arm": "none",
+      "turn": 57,
+      "round": 2,
+      "promptTokens": 32169,
+      "messages": 227
+    },
+    {
+      "arm": "none",
+      "turn": 58,
+      "round": 1,
+      "promptTokens": 32554,
+      "messages": 229
+    },
+    {
+      "arm": "none",
+      "turn": 58,
+      "round": 2,
+      "promptTokens": 32703,
+      "messages": 231
+    },
+    {
+      "arm": "none",
+      "turn": 59,
+      "round": 1,
+      "promptTokens": 32890,
+      "messages": 233
+    },
+    {
+      "arm": "none",
+      "turn": 59,
+      "round": 2,
+      "promptTokens": 33029,
+      "messages": 235
+    },
+    {
+      "arm": "none",
+      "turn": 60,
+      "round": 1,
+      "promptTokens": 33506,
+      "messages": 237,
+      "measuredTokens": 34519
+    },
+    {
+      "arm": "none",
+      "turn": 60,
+      "round": 2,
+      "promptTokens": 33655,
+      "messages": 239
+    },
+    {
+      "arm": "none",
+      "turn": 61,
+      "round": 1,
+      "promptTokens": 33846,
+      "messages": 241
+    },
+    {
+      "arm": "none",
+      "turn": 61,
+      "round": 2,
+      "promptTokens": 33995,
+      "messages": 243
+    },
+    {
+      "arm": "none",
+      "turn": 62,
+      "round": 1,
+      "promptTokens": 34460,
+      "messages": 245
+    },
+    {
+      "arm": "none",
+      "turn": 62,
+      "round": 2,
+      "promptTokens": 34608,
+      "messages": 247
+    },
+    {
+      "arm": "none",
+      "turn": 63,
+      "round": 1,
+      "promptTokens": 34796,
+      "messages": 249
+    },
+    {
+      "arm": "none",
+      "turn": 63,
+      "round": 2,
+      "promptTokens": 34944,
+      "messages": 251
+    },
+    {
+      "arm": "none",
+      "turn": 64,
+      "round": 1,
+      "promptTokens": 35433,
+      "messages": 253
+    },
+    {
+      "arm": "none",
+      "turn": 64,
+      "round": 2,
+      "promptTokens": 35575,
+      "messages": 255
+    },
+    {
+      "arm": "none",
+      "turn": 65,
+      "round": 1,
+      "promptTokens": 35760,
+      "messages": 257
+    },
+    {
+      "arm": "none",
+      "turn": 65,
+      "round": 2,
+      "promptTokens": 35901,
+      "messages": 259
+    },
+    {
+      "arm": "none",
+      "turn": 66,
+      "round": 1,
+      "promptTokens": 36280,
+      "messages": 261
+    },
+    {
+      "arm": "none",
+      "turn": 66,
+      "round": 2,
+      "promptTokens": 36421,
+      "messages": 263
+    },
+    {
+      "arm": "none",
+      "turn": 67,
+      "round": 1,
+      "promptTokens": 36609,
+      "messages": 265
+    },
+    {
+      "arm": "none",
+      "turn": 67,
+      "round": 2,
+      "promptTokens": 36755,
+      "messages": 267
+    },
+    {
+      "arm": "none",
+      "turn": 68,
+      "round": 1,
+      "promptTokens": 37294,
+      "messages": 269
+    },
+    {
+      "arm": "none",
+      "turn": 68,
+      "round": 2,
+      "promptTokens": 37469,
+      "messages": 271
+    },
+    {
+      "arm": "none",
+      "turn": 69,
+      "round": 1,
+      "promptTokens": 37662,
+      "messages": 273
+    },
+    {
+      "arm": "none",
+      "turn": 69,
+      "round": 2,
+      "promptTokens": 37811,
+      "messages": 275
+    },
+    {
+      "arm": "none",
+      "turn": 70,
+      "round": 1,
+      "promptTokens": 38252,
+      "messages": 277,
+      "measuredTokens": 39322
+    },
+    {
+      "arm": "none",
+      "turn": 70,
+      "round": 2,
+      "promptTokens": 38421,
+      "messages": 279
+    },
+    {
+      "arm": "none",
+      "turn": 71,
+      "round": 1,
+      "promptTokens": 38603,
+      "messages": 281
+    },
+    {
+      "arm": "none",
+      "turn": 71,
+      "round": 2,
+      "promptTokens": 38742,
+      "messages": 283
+    },
+    {
+      "arm": "none",
+      "turn": 72,
+      "round": 1,
+      "promptTokens": 39115,
+      "messages": 285
+    },
+    {
+      "arm": "none",
+      "turn": 72,
+      "round": 2,
+      "promptTokens": 39260,
+      "messages": 287
+    },
+    {
+      "arm": "none",
+      "turn": 73,
+      "round": 1,
+      "promptTokens": 39445,
+      "messages": 289
+    },
+    {
+      "arm": "none",
+      "turn": 73,
+      "round": 2,
+      "promptTokens": 39586,
+      "messages": 291
+    },
+    {
+      "arm": "none",
+      "turn": 74,
+      "round": 1,
+      "promptTokens": 40019,
+      "messages": 293
+    },
+    {
+      "arm": "none",
+      "turn": 74,
+      "round": 2,
+      "promptTokens": 40167,
+      "messages": 295
+    },
+    {
+      "arm": "none",
+      "turn": 75,
+      "round": 1,
+      "promptTokens": 40362,
+      "messages": 297
+    },
+    {
+      "arm": "none",
+      "turn": 75,
+      "round": 2,
+      "promptTokens": 40650,
+      "messages": 299
+    },
+    {
+      "arm": "none",
+      "turn": 76,
+      "round": 1,
+      "promptTokens": 41633,
+      "messages": 301
+    },
+    {
+      "arm": "none",
+      "turn": 76,
+      "round": 2,
+      "promptTokens": 41934,
+      "messages": 303
+    },
+    {
+      "arm": "none",
+      "turn": 77,
+      "round": 1,
+      "promptTokens": 42133,
+      "messages": 305
+    },
+    {
+      "arm": "none",
+      "turn": 77,
+      "round": 2,
+      "promptTokens": 42428,
+      "messages": 307
+    },
+    {
+      "arm": "none",
+      "turn": 78,
+      "round": 1,
+      "promptTokens": 43324,
+      "messages": 309
+    },
+    {
+      "arm": "none",
+      "turn": 78,
+      "round": 2,
+      "promptTokens": 43582,
+      "messages": 311
+    },
+    {
+      "arm": "none",
+      "turn": 79,
+      "round": 1,
+      "promptTokens": 43761,
+      "messages": 313
+    },
+    {
+      "arm": "none",
+      "turn": 79,
+      "round": 2,
+      "promptTokens": 43901,
+      "messages": 315
+    },
+    {
+      "arm": "none",
+      "turn": 80,
+      "round": 1,
+      "promptTokens": 44326,
+      "messages": 317,
+      "measuredTokens": 44976
+    },
+    {
+      "arm": "none",
+      "turn": 80,
+      "round": 2,
+      "promptTokens": 44495,
+      "messages": 319
+    },
+    {
+      "arm": "trim",
+      "turn": 1,
+      "round": 1,
+      "promptTokens": 1542,
+      "messages": 1
+    },
+    {
+      "arm": "trim",
+      "turn": 1,
+      "round": 2,
+      "promptTokens": 1693,
+      "messages": 3
+    },
+    {
+      "arm": "trim",
+      "turn": 2,
+      "round": 1,
+      "promptTokens": 2201,
+      "messages": 5
+    },
+    {
+      "arm": "trim",
+      "turn": 2,
+      "round": 2,
+      "promptTokens": 2340,
+      "messages": 7
+    },
+    {
+      "arm": "trim",
+      "turn": 3,
+      "round": 1,
+      "promptTokens": 2546,
+      "messages": 9
+    },
+    {
+      "arm": "trim",
+      "turn": 3,
+      "round": 2,
+      "promptTokens": 2699,
+      "messages": 11
+    },
+    {
+      "arm": "trim",
+      "turn": 4,
+      "round": 1,
+      "promptTokens": 3216,
+      "messages": 13
+    },
+    {
+      "arm": "trim",
+      "turn": 4,
+      "round": 2,
+      "promptTokens": 3351,
+      "messages": 15
+    },
+    {
+      "arm": "trim",
+      "turn": 5,
+      "round": 1,
+      "promptTokens": 3543,
+      "messages": 17
+    },
+    {
+      "arm": "trim",
+      "turn": 5,
+      "round": 2,
+      "promptTokens": 3700,
+      "messages": 19
+    },
+    {
+      "arm": "trim",
+      "turn": 6,
+      "round": 1,
+      "promptTokens": 4247,
+      "messages": 21
+    },
+    {
+      "arm": "trim",
+      "turn": 6,
+      "round": 2,
+      "promptTokens": 4388,
+      "messages": 23
+    },
+    {
+      "arm": "trim",
+      "turn": 7,
+      "round": 1,
+      "promptTokens": 4576,
+      "messages": 25
+    },
+    {
+      "arm": "trim",
+      "turn": 7,
+      "round": 2,
+      "promptTokens": 4728,
+      "messages": 27
+    },
+    {
+      "arm": "trim",
+      "turn": 8,
+      "round": 1,
+      "promptTokens": 5217,
+      "messages": 29
+    },
+    {
+      "arm": "trim",
+      "turn": 8,
+      "round": 2,
+      "promptTokens": 5387,
+      "messages": 31
+    },
+    {
+      "arm": "trim",
+      "turn": 9,
+      "round": 1,
+      "promptTokens": 5575,
+      "messages": 33
+    },
+    {
+      "arm": "trim",
+      "turn": 9,
+      "round": 2,
+      "promptTokens": 5717,
+      "messages": 35
+    },
+    {
+      "arm": "trim",
+      "turn": 10,
+      "round": 1,
+      "promptTokens": 6198,
+      "messages": 37
+    },
+    {
+      "arm": "trim",
+      "turn": 10,
+      "round": 2,
+      "promptTokens": 6356,
+      "messages": 39
+    },
+    {
+      "arm": "trim",
+      "turn": 11,
+      "round": 1,
+      "promptTokens": 6543,
+      "messages": 41
+    },
+    {
+      "arm": "trim",
+      "turn": 11,
+      "round": 2,
+      "promptTokens": 6682,
+      "messages": 43
+    },
+    {
+      "arm": "trim",
+      "turn": 12,
+      "round": 1,
+      "promptTokens": 7162,
+      "messages": 45
+    },
+    {
+      "arm": "trim",
+      "turn": 12,
+      "round": 2,
+      "promptTokens": 7318,
+      "messages": 47
+    },
+    {
+      "arm": "trim",
+      "turn": 13,
+      "round": 1,
+      "promptTokens": 7513,
+      "messages": 49
+    },
+    {
+      "arm": "trim",
+      "turn": 13,
+      "round": 2,
+      "promptTokens": 7662,
+      "messages": 51
+    },
+    {
+      "arm": "trim",
+      "turn": 14,
+      "round": 1,
+      "promptTokens": 8127,
+      "messages": 53
+    },
+    {
+      "arm": "trim",
+      "turn": 14,
+      "round": 2,
+      "promptTokens": 8298,
+      "messages": 55
+    },
+    {
+      "arm": "trim",
+      "turn": 15,
+      "round": 1,
+      "promptTokens": 8480,
+      "messages": 57
+    },
+    {
+      "arm": "trim",
+      "turn": 15,
+      "round": 2,
+      "promptTokens": 8627,
+      "messages": 59
+    },
+    {
+      "arm": "trim",
+      "turn": 16,
+      "round": 1,
+      "promptTokens": 9070,
+      "messages": 61
+    },
+    {
+      "arm": "trim",
+      "turn": 16,
+      "round": 2,
+      "promptTokens": 9221,
+      "messages": 63
+    },
+    {
+      "arm": "trim",
+      "turn": 17,
+      "round": 1,
+      "promptTokens": 9412,
+      "messages": 65
+    },
+    {
+      "arm": "trim",
+      "turn": 17,
+      "round": 2,
+      "promptTokens": 9552,
+      "messages": 67
+    },
+    {
+      "arm": "trim",
+      "turn": 18,
+      "round": 1,
+      "promptTokens": 10061,
+      "messages": 69
+    },
+    {
+      "arm": "trim",
+      "turn": 18,
+      "round": 2,
+      "promptTokens": 10205,
+      "messages": 71
+    },
+    {
+      "arm": "trim",
+      "turn": 19,
+      "round": 1,
+      "promptTokens": 10394,
+      "messages": 73
+    },
+    {
+      "arm": "trim",
+      "turn": 19,
+      "round": 2,
+      "promptTokens": 10541,
+      "messages": 75
+    },
+    {
+      "arm": "trim",
+      "turn": 20,
+      "round": 1,
+      "promptTokens": 11064,
+      "messages": 77
+    },
+    {
+      "arm": "trim",
+      "turn": 20,
+      "round": 2,
+      "promptTokens": 11203,
+      "messages": 79
+    },
+    {
+      "arm": "trim",
+      "turn": 21,
+      "round": 1,
+      "promptTokens": 11388,
+      "messages": 81
+    },
+    {
+      "arm": "trim",
+      "turn": 21,
+      "round": 2,
+      "promptTokens": 11667,
+      "messages": 83
+    },
+    {
+      "arm": "trim",
+      "turn": 22,
+      "round": 1,
+      "promptTokens": 12625,
+      "messages": 85
+    },
+    {
+      "arm": "trim",
+      "turn": 22,
+      "round": 2,
+      "promptTokens": 12917,
+      "messages": 87
+    },
+    {
+      "arm": "trim",
+      "turn": 23,
+      "round": 1,
+      "promptTokens": 13118,
+      "messages": 89
+    },
+    {
+      "arm": "trim",
+      "turn": 23,
+      "round": 2,
+      "promptTokens": 13267,
+      "messages": 91
+    },
+    {
+      "arm": "trim",
+      "turn": 24,
+      "round": 1,
+      "promptTokens": 13669,
+      "messages": 93
+    },
+    {
+      "arm": "trim",
+      "turn": 24,
+      "round": 2,
+      "promptTokens": 13823,
+      "messages": 95
+    },
+    {
+      "arm": "trim",
+      "turn": 25,
+      "round": 1,
+      "promptTokens": 14009,
+      "messages": 97
+    },
+    {
+      "arm": "trim",
+      "turn": 25,
+      "round": 2,
+      "promptTokens": 14150,
+      "messages": 99
+    },
+    {
+      "arm": "trim",
+      "turn": 26,
+      "round": 1,
+      "promptTokens": 14642,
+      "messages": 101
+    },
+    {
+      "arm": "trim",
+      "turn": 26,
+      "round": 2,
+      "promptTokens": 14788,
+      "messages": 103
+    },
+    {
+      "arm": "trim",
+      "turn": 27,
+      "round": 1,
+      "promptTokens": 14980,
+      "messages": 105
+    },
+    {
+      "arm": "trim",
+      "turn": 27,
+      "round": 2,
+      "promptTokens": 15133,
+      "messages": 107
+    },
+    {
+      "arm": "trim",
+      "turn": 28,
+      "round": 1,
+      "promptTokens": 15520,
+      "messages": 109
+    },
+    {
+      "arm": "trim",
+      "turn": 28,
+      "round": 2,
+      "promptTokens": 15674,
+      "messages": 111
+    },
+    {
+      "arm": "trim",
+      "turn": 29,
+      "round": 1,
+      "promptTokens": 15872,
+      "messages": 113
+    },
+    {
+      "arm": "trim",
+      "turn": 29,
+      "round": 2,
+      "promptTokens": 16166,
+      "messages": 115
+    },
+    {
+      "arm": "trim",
+      "turn": 30,
+      "round": 1,
+      "promptTokens": 17136,
+      "messages": 117
+    },
+    {
+      "arm": "trim",
+      "turn": 30,
+      "round": 2,
+      "promptTokens": 17415,
+      "messages": 119
+    },
+    {
+      "arm": "trim",
+      "turn": 31,
+      "round": 1,
+      "promptTokens": 17606,
+      "messages": 121
+    },
+    {
+      "arm": "trim",
+      "turn": 31,
+      "round": 2,
+      "promptTokens": 17748,
+      "messages": 123
+    },
+    {
+      "arm": "trim",
+      "turn": 32,
+      "round": 1,
+      "promptTokens": 18147,
+      "messages": 125
+    },
+    {
+      "arm": "trim",
+      "turn": 32,
+      "round": 2,
+      "promptTokens": 18293,
+      "messages": 127
+    },
+    {
+      "arm": "trim",
+      "turn": 33,
+      "round": 1,
+      "promptTokens": 18491,
+      "messages": 129
+    },
+    {
+      "arm": "trim",
+      "turn": 33,
+      "round": 2,
+      "promptTokens": 18640,
+      "messages": 131
+    },
+    {
+      "arm": "trim",
+      "turn": 34,
+      "round": 1,
+      "promptTokens": 19068,
+      "messages": 133
+    },
+    {
+      "arm": "trim",
+      "turn": 34,
+      "round": 2,
+      "promptTokens": 19215,
+      "messages": 135
+    },
+    {
+      "arm": "trim",
+      "turn": 35,
+      "round": 1,
+      "promptTokens": 19406,
+      "messages": 137
+    },
+    {
+      "arm": "trim",
+      "turn": 35,
+      "round": 2,
+      "promptTokens": 19552,
+      "messages": 139
+    },
+    {
+      "arm": "trim",
+      "turn": 36,
+      "round": 1,
+      "promptTokens": 20046,
+      "messages": 141
+    },
+    {
+      "arm": "trim",
+      "turn": 36,
+      "round": 2,
+      "promptTokens": 20187,
+      "messages": 143
+    },
+    {
+      "arm": "trim",
+      "turn": 37,
+      "round": 1,
+      "promptTokens": 20366,
+      "messages": 145
+    },
+    {
+      "arm": "trim",
+      "turn": 37,
+      "round": 2,
+      "promptTokens": 20508,
+      "messages": 147
+    },
+    {
+      "arm": "trim",
+      "turn": 38,
+      "round": 1,
+      "promptTokens": 20939,
+      "messages": 149
+    },
+    {
+      "arm": "trim",
+      "turn": 38,
+      "round": 2,
+      "promptTokens": 21072,
+      "messages": 151
+    },
+    {
+      "arm": "trim",
+      "turn": 39,
+      "round": 1,
+      "promptTokens": 21256,
+      "messages": 153
+    },
+    {
+      "arm": "trim",
+      "turn": 39,
+      "round": 2,
+      "promptTokens": 21402,
+      "messages": 155
+    },
+    {
+      "arm": "trim",
+      "turn": 40,
+      "round": 1,
+      "promptTokens": 21858,
+      "messages": 157
+    },
+    {
+      "arm": "trim",
+      "turn": 40,
+      "round": 2,
+      "promptTokens": 21999,
+      "messages": 159
+    },
+    {
+      "arm": "trim",
+      "turn": 41,
+      "round": 1,
+      "promptTokens": 22190,
+      "messages": 161
+    },
+    {
+      "arm": "trim",
+      "turn": 41,
+      "round": 2,
+      "promptTokens": 22330,
+      "messages": 163
+    },
+    {
+      "arm": "trim",
+      "turn": 42,
+      "round": 1,
+      "promptTokens": 22838,
+      "messages": 165
+    },
+    {
+      "arm": "trim",
+      "turn": 42,
+      "round": 2,
+      "promptTokens": 23003,
+      "messages": 167
+    },
+    {
+      "arm": "trim",
+      "turn": 43,
+      "round": 1,
+      "promptTokens": 23190,
+      "messages": 169
+    },
+    {
+      "arm": "trim",
+      "turn": 43,
+      "round": 2,
+      "promptTokens": 23336,
+      "messages": 171
+    },
+    {
+      "arm": "trim",
+      "turn": 44,
+      "round": 1,
+      "promptTokens": 23773,
+      "messages": 173
+    },
+    {
+      "arm": "trim",
+      "turn": 44,
+      "round": 2,
+      "promptTokens": 23928,
+      "messages": 175
+    },
+    {
+      "arm": "trim",
+      "turn": 45,
+      "round": 1,
+      "promptTokens": 24127,
+      "messages": 177
+    },
+    {
+      "arm": "trim",
+      "turn": 45,
+      "round": 2,
+      "promptTokens": 24276,
+      "messages": 179
+    },
+    {
+      "arm": "trim",
+      "turn": 46,
+      "round": 1,
+      "promptTokens": 24659,
+      "messages": 181
+    },
+    {
+      "arm": "trim",
+      "turn": 46,
+      "round": 2,
+      "promptTokens": 24813,
+      "messages": 183
+    },
+    {
+      "arm": "trim",
+      "turn": 47,
+      "round": 1,
+      "promptTokens": 24990,
+      "messages": 185
+    },
+    {
+      "arm": "trim",
+      "turn": 47,
+      "round": 2,
+      "promptTokens": 25129,
+      "messages": 187
+    },
+    {
+      "arm": "trim",
+      "turn": 48,
+      "round": 1,
+      "promptTokens": 25639,
+      "messages": 189
+    },
+    {
+      "arm": "trim",
+      "turn": 48,
+      "round": 2,
+      "promptTokens": 25789,
+      "messages": 191
+    },
+    {
+      "arm": "trim",
+      "turn": 49,
+      "round": 1,
+      "promptTokens": 25987,
+      "messages": 193
+    },
+    {
+      "arm": "trim",
+      "turn": 49,
+      "round": 2,
+      "promptTokens": 26271,
+      "messages": 195
+    },
+    {
+      "arm": "trim",
+      "turn": 50,
+      "round": 1,
+      "promptTokens": 27226,
+      "messages": 197
+    },
+    {
+      "arm": "trim",
+      "turn": 50,
+      "round": 2,
+      "promptTokens": 27524,
+      "messages": 199
+    },
+    {
+      "arm": "trim",
+      "turn": 51,
+      "round": 1,
+      "promptTokens": 27710,
+      "messages": 201
+    },
+    {
+      "arm": "trim",
+      "turn": 51,
+      "round": 2,
+      "promptTokens": 27998,
+      "messages": 203
+    },
+    {
+      "arm": "trim",
+      "turn": 52,
+      "round": 1,
+      "promptTokens": 28928,
+      "messages": 205
+    },
+    {
+      "arm": "trim",
+      "turn": 52,
+      "round": 2,
+      "promptTokens": 29229,
+      "messages": 207
+    },
+    {
+      "arm": "trim",
+      "turn": 53,
+      "round": 1,
+      "promptTokens": 29413,
+      "messages": 209
+    },
+    {
+      "arm": "trim",
+      "turn": 53,
+      "round": 2,
+      "promptTokens": 29558,
+      "messages": 211
+    },
+    {
+      "arm": "trim",
+      "turn": 54,
+      "round": 1,
+      "promptTokens": 29979,
+      "messages": 213
+    },
+    {
+      "arm": "trim",
+      "turn": 54,
+      "round": 2,
+      "promptTokens": 30121,
+      "messages": 215
+    },
+    {
+      "arm": "trim",
+      "turn": 55,
+      "round": 1,
+      "promptTokens": 30310,
+      "messages": 217
+    },
+    {
+      "arm": "trim",
+      "turn": 55,
+      "round": 2,
+      "promptTokens": 30597,
+      "messages": 219
+    },
+    {
+      "arm": "trim",
+      "turn": 56,
+      "round": 1,
+      "promptTokens": 31570,
+      "messages": 221
+    },
+    {
+      "arm": "trim",
+      "turn": 56,
+      "round": 2,
+      "promptTokens": 31840,
+      "messages": 223
+    },
+    {
+      "arm": "trim",
+      "turn": 57,
+      "round": 1,
+      "promptTokens": 32027,
+      "messages": 225
+    },
+    {
+      "arm": "trim",
+      "turn": 57,
+      "round": 2,
+      "promptTokens": 32169,
+      "messages": 227
+    },
+    {
+      "arm": "trim",
+      "turn": 58,
+      "round": 1,
+      "promptTokens": 32554,
+      "messages": 229
+    },
+    {
+      "arm": "trim",
+      "turn": 58,
+      "round": 2,
+      "promptTokens": 32703,
+      "messages": 231
+    },
+    {
+      "arm": "trim",
+      "turn": 59,
+      "round": 1,
+      "promptTokens": 32890,
+      "messages": 233
+    },
+    {
+      "arm": "trim",
+      "turn": 59,
+      "round": 2,
+      "promptTokens": 33029,
+      "messages": 235
+    },
+    {
+      "arm": "trim",
+      "turn": 60,
+      "round": 1,
+      "promptTokens": 33506,
+      "messages": 237
+    },
+    {
+      "arm": "trim",
+      "turn": 60,
+      "round": 2,
+      "promptTokens": 33655,
+      "messages": 239
+    },
+    {
+      "arm": "trim",
+      "turn": 61,
+      "round": 1,
+      "promptTokens": 33846,
+      "messages": 241
+    },
+    {
+      "arm": "trim",
+      "turn": 61,
+      "round": 2,
+      "promptTokens": 33995,
+      "messages": 243
+    },
+    {
+      "arm": "trim",
+      "turn": 62,
+      "round": 1,
+      "promptTokens": 7896,
+      "messages": 41
+    },
+    {
+      "arm": "trim",
+      "turn": 62,
+      "round": 2,
+      "promptTokens": 8044,
+      "messages": 43
+    },
+    {
+      "arm": "trim",
+      "turn": 63,
+      "round": 1,
+      "promptTokens": 8232,
+      "messages": 45
+    },
+    {
+      "arm": "trim",
+      "turn": 63,
+      "round": 2,
+      "promptTokens": 8380,
+      "messages": 47
+    },
+    {
+      "arm": "trim",
+      "turn": 64,
+      "round": 1,
+      "promptTokens": 8869,
+      "messages": 49
+    },
+    {
+      "arm": "trim",
+      "turn": 64,
+      "round": 2,
+      "promptTokens": 9011,
+      "messages": 51
+    },
+    {
+      "arm": "trim",
+      "turn": 65,
+      "round": 1,
+      "promptTokens": 9196,
+      "messages": 53
+    },
+    {
+      "arm": "trim",
+      "turn": 65,
+      "round": 2,
+      "promptTokens": 9337,
+      "messages": 55
+    },
+    {
+      "arm": "trim",
+      "turn": 66,
+      "round": 1,
+      "promptTokens": 9716,
+      "messages": 57
+    },
+    {
+      "arm": "trim",
+      "turn": 66,
+      "round": 2,
+      "promptTokens": 9857,
+      "messages": 59
+    },
+    {
+      "arm": "trim",
+      "turn": 67,
+      "round": 1,
+      "promptTokens": 10045,
+      "messages": 61
+    },
+    {
+      "arm": "trim",
+      "turn": 67,
+      "round": 2,
+      "promptTokens": 10191,
+      "messages": 63
+    },
+    {
+      "arm": "trim",
+      "turn": 68,
+      "round": 1,
+      "promptTokens": 10730,
+      "messages": 65
+    },
+    {
+      "arm": "trim",
+      "turn": 68,
+      "round": 2,
+      "promptTokens": 10904,
+      "messages": 67
+    },
+    {
+      "arm": "trim",
+      "turn": 69,
+      "round": 1,
+      "promptTokens": 11098,
+      "messages": 69
+    },
+    {
+      "arm": "trim",
+      "turn": 69,
+      "round": 2,
+      "promptTokens": 11247,
+      "messages": 71
+    },
+    {
+      "arm": "trim",
+      "turn": 70,
+      "round": 1,
+      "promptTokens": 11688,
+      "messages": 73
+    },
+    {
+      "arm": "trim",
+      "turn": 70,
+      "round": 2,
+      "promptTokens": 11856,
+      "messages": 75
+    },
+    {
+      "arm": "trim",
+      "turn": 71,
+      "round": 1,
+      "promptTokens": 12039,
+      "messages": 77
+    },
+    {
+      "arm": "trim",
+      "turn": 71,
+      "round": 2,
+      "promptTokens": 12177,
+      "messages": 79
+    },
+    {
+      "arm": "trim",
+      "turn": 72,
+      "round": 1,
+      "promptTokens": 12551,
+      "messages": 81
+    },
+    {
+      "arm": "trim",
+      "turn": 72,
+      "round": 2,
+      "promptTokens": 12696,
+      "messages": 83
+    },
+    {
+      "arm": "trim",
+      "turn": 73,
+      "round": 1,
+      "promptTokens": 12881,
+      "messages": 85
+    },
+    {
+      "arm": "trim",
+      "turn": 73,
+      "round": 2,
+      "promptTokens": 13022,
+      "messages": 87
+    },
+    {
+      "arm": "trim",
+      "turn": 74,
+      "round": 1,
+      "promptTokens": 13455,
+      "messages": 89
+    },
+    {
+      "arm": "trim",
+      "turn": 74,
+      "round": 2,
+      "promptTokens": 13603,
+      "messages": 91
+    },
+    {
+      "arm": "trim",
+      "turn": 75,
+      "round": 1,
+      "promptTokens": 13798,
+      "messages": 93
+    },
+    {
+      "arm": "trim",
+      "turn": 75,
+      "round": 2,
+      "promptTokens": 14086,
+      "messages": 95
+    },
+    {
+      "arm": "trim",
+      "turn": 76,
+      "round": 1,
+      "promptTokens": 15069,
+      "messages": 97
+    },
+    {
+      "arm": "trim",
+      "turn": 76,
+      "round": 2,
+      "promptTokens": 15370,
+      "messages": 99
+    },
+    {
+      "arm": "trim",
+      "turn": 77,
+      "round": 1,
+      "promptTokens": 15569,
+      "messages": 101
+    },
+    {
+      "arm": "trim",
+      "turn": 77,
+      "round": 2,
+      "promptTokens": 15863,
+      "messages": 103
+    },
+    {
+      "arm": "trim",
+      "turn": 78,
+      "round": 1,
+      "promptTokens": 16760,
+      "messages": 105
+    },
+    {
+      "arm": "trim",
+      "turn": 78,
+      "round": 2,
+      "promptTokens": 17018,
+      "messages": 107
+    },
+    {
+      "arm": "trim",
+      "turn": 79,
+      "round": 1,
+      "promptTokens": 17196,
+      "messages": 109
+    },
+    {
+      "arm": "trim",
+      "turn": 79,
+      "round": 2,
+      "promptTokens": 17337,
+      "messages": 111
+    },
+    {
+      "arm": "trim",
+      "turn": 80,
+      "round": 1,
+      "promptTokens": 17762,
+      "messages": 113
+    },
+    {
+      "arm": "trim",
+      "turn": 80,
+      "round": 2,
+      "promptTokens": 17931,
+      "messages": 115
+    },
+    {
+      "arm": "compaction",
+      "turn": 1,
+      "round": 1,
+      "promptTokens": 1542,
+      "messages": 1
+    },
+    {
+      "arm": "compaction",
+      "turn": 1,
+      "round": 2,
+      "promptTokens": 1693,
+      "messages": 3
+    },
+    {
+      "arm": "compaction",
+      "turn": 2,
+      "round": 1,
+      "promptTokens": 2201,
+      "messages": 5
+    },
+    {
+      "arm": "compaction",
+      "turn": 2,
+      "round": 2,
+      "promptTokens": 2340,
+      "messages": 7
+    },
+    {
+      "arm": "compaction",
+      "turn": 3,
+      "round": 1,
+      "promptTokens": 2546,
+      "messages": 9
+    },
+    {
+      "arm": "compaction",
+      "turn": 3,
+      "round": 2,
+      "promptTokens": 2699,
+      "messages": 11
+    },
+    {
+      "arm": "compaction",
+      "turn": 4,
+      "round": 1,
+      "promptTokens": 3216,
+      "messages": 13
+    },
+    {
+      "arm": "compaction",
+      "turn": 4,
+      "round": 2,
+      "promptTokens": 3351,
+      "messages": 15
+    },
+    {
+      "arm": "compaction",
+      "turn": 5,
+      "round": 1,
+      "promptTokens": 3543,
+      "messages": 17
+    },
+    {
+      "arm": "compaction",
+      "turn": 5,
+      "round": 2,
+      "promptTokens": 3700,
+      "messages": 19
+    },
+    {
+      "arm": "compaction",
+      "turn": 6,
+      "round": 1,
+      "promptTokens": 4247,
+      "messages": 21
+    },
+    {
+      "arm": "compaction",
+      "turn": 6,
+      "round": 2,
+      "promptTokens": 4388,
+      "messages": 23
+    },
+    {
+      "arm": "compaction",
+      "turn": 7,
+      "round": 1,
+      "promptTokens": 4576,
+      "messages": 25
+    },
+    {
+      "arm": "compaction",
+      "turn": 7,
+      "round": 2,
+      "promptTokens": 4728,
+      "messages": 27
+    },
+    {
+      "arm": "compaction",
+      "turn": 8,
+      "round": 1,
+      "promptTokens": 5217,
+      "messages": 29
+    },
+    {
+      "arm": "compaction",
+      "turn": 8,
+      "round": 2,
+      "promptTokens": 5387,
+      "messages": 31
+    },
+    {
+      "arm": "compaction",
+      "turn": 9,
+      "round": 1,
+      "promptTokens": 5575,
+      "messages": 33
+    },
+    {
+      "arm": "compaction",
+      "turn": 9,
+      "round": 2,
+      "promptTokens": 5717,
+      "messages": 35
+    },
+    {
+      "arm": "compaction",
+      "turn": 10,
+      "round": 1,
+      "promptTokens": 6198,
+      "messages": 37,
+      "measuredTokens": 6205
+    },
+    {
+      "arm": "compaction",
+      "turn": 10,
+      "round": 2,
+      "promptTokens": 6356,
+      "messages": 39
+    },
+    {
+      "arm": "compaction",
+      "turn": 11,
+      "round": 1,
+      "promptTokens": 6543,
+      "messages": 41
+    },
+    {
+      "arm": "compaction",
+      "turn": 11,
+      "round": 2,
+      "promptTokens": 6682,
+      "messages": 43
+    },
+    {
+      "arm": "compaction",
+      "turn": 12,
+      "round": 1,
+      "promptTokens": 7162,
+      "messages": 45
+    },
+    {
+      "arm": "compaction",
+      "turn": 12,
+      "round": 2,
+      "promptTokens": 7318,
+      "messages": 47
+    },
+    {
+      "arm": "compaction",
+      "turn": 13,
+      "round": 1,
+      "promptTokens": 7513,
+      "messages": 49
+    },
+    {
+      "arm": "compaction",
+      "turn": 13,
+      "round": 2,
+      "promptTokens": 7662,
+      "messages": 51
+    },
+    {
+      "arm": "compaction",
+      "turn": 14,
+      "round": 1,
+      "promptTokens": 8127,
+      "messages": 53
+    },
+    {
+      "arm": "compaction",
+      "turn": 14,
+      "round": 2,
+      "promptTokens": 8298,
+      "messages": 55
+    },
+    {
+      "arm": "compaction",
+      "turn": 15,
+      "round": 1,
+      "promptTokens": 8480,
+      "messages": 57
+    },
+    {
+      "arm": "compaction",
+      "turn": 15,
+      "round": 2,
+      "promptTokens": 8627,
+      "messages": 59
+    },
+    {
+      "arm": "compaction",
+      "turn": 16,
+      "round": 1,
+      "promptTokens": 9070,
+      "messages": 61
+    },
+    {
+      "arm": "compaction",
+      "turn": 16,
+      "round": 2,
+      "promptTokens": 9221,
+      "messages": 63
+    },
+    {
+      "arm": "compaction",
+      "turn": 17,
+      "round": 1,
+      "promptTokens": 9412,
+      "messages": 65
+    },
+    {
+      "arm": "compaction",
+      "turn": 17,
+      "round": 2,
+      "promptTokens": 9552,
+      "messages": 67
+    },
+    {
+      "arm": "compaction",
+      "turn": 18,
+      "round": 1,
+      "promptTokens": 10061,
+      "messages": 69
+    },
+    {
+      "arm": "compaction",
+      "turn": 18,
+      "round": 2,
+      "promptTokens": 10205,
+      "messages": 71
+    },
+    {
+      "arm": "compaction",
+      "turn": 19,
+      "round": 1,
+      "promptTokens": 10394,
+      "messages": 73
+    },
+    {
+      "arm": "compaction",
+      "turn": 19,
+      "round": 2,
+      "promptTokens": 10541,
+      "messages": 75
+    },
+    {
+      "arm": "compaction",
+      "turn": 20,
+      "round": 1,
+      "promptTokens": 11064,
+      "messages": 77,
+      "measuredTokens": 11332
+    },
+    {
+      "arm": "compaction",
+      "turn": 20,
+      "round": 2,
+      "promptTokens": 11203,
+      "messages": 79
+    },
+    {
+      "arm": "compaction",
+      "turn": 21,
+      "round": 1,
+      "promptTokens": 11388,
+      "messages": 81
+    },
+    {
+      "arm": "compaction",
+      "turn": 21,
+      "round": 2,
+      "promptTokens": 11667,
+      "messages": 83
+    },
+    {
+      "arm": "compaction",
+      "turn": 22,
+      "round": 1,
+      "promptTokens": 12625,
+      "messages": 85
+    },
+    {
+      "arm": "compaction",
+      "turn": 22,
+      "round": 2,
+      "promptTokens": 12917,
+      "messages": 87
+    },
+    {
+      "arm": "compaction",
+      "turn": 23,
+      "round": 1,
+      "promptTokens": 13118,
+      "messages": 89
+    },
+    {
+      "arm": "compaction",
+      "turn": 23,
+      "round": 2,
+      "promptTokens": 13267,
+      "messages": 91
+    },
+    {
+      "arm": "compaction",
+      "turn": 24,
+      "round": 1,
+      "promptTokens": 13669,
+      "messages": 93
+    },
+    {
+      "arm": "compaction",
+      "turn": 24,
+      "round": 2,
+      "promptTokens": 13823,
+      "messages": 95
+    },
+    {
+      "arm": "compaction",
+      "turn": 25,
+      "round": 1,
+      "promptTokens": 14009,
+      "messages": 97
+    },
+    {
+      "arm": "compaction",
+      "turn": 25,
+      "round": 2,
+      "promptTokens": 14150,
+      "messages": 99
+    },
+    {
+      "arm": "compaction",
+      "turn": 26,
+      "round": 1,
+      "promptTokens": 14642,
+      "messages": 101
+    },
+    {
+      "arm": "compaction",
+      "turn": 26,
+      "round": 2,
+      "promptTokens": 14788,
+      "messages": 103
+    },
+    {
+      "arm": "compaction",
+      "turn": 27,
+      "round": 1,
+      "promptTokens": 14980,
+      "messages": 105
+    },
+    {
+      "arm": "compaction",
+      "turn": 27,
+      "round": 2,
+      "promptTokens": 15133,
+      "messages": 107
+    },
+    {
+      "arm": "compaction",
+      "turn": 28,
+      "round": 1,
+      "promptTokens": 15520,
+      "messages": 109
+    },
+    {
+      "arm": "compaction",
+      "turn": 28,
+      "round": 2,
+      "promptTokens": 15674,
+      "messages": 111
+    },
+    {
+      "arm": "compaction",
+      "turn": 29,
+      "round": 1,
+      "promptTokens": 15872,
+      "messages": 113
+    },
+    {
+      "arm": "compaction",
+      "turn": 29,
+      "round": 2,
+      "promptTokens": 16166,
+      "messages": 115
+    },
+    {
+      "arm": "compaction",
+      "turn": 30,
+      "round": 1,
+      "promptTokens": 17136,
+      "messages": 117,
+      "measuredTokens": 17709
+    },
+    {
+      "arm": "compaction",
+      "turn": 30,
+      "round": 2,
+      "promptTokens": 17415,
+      "messages": 119
+    },
+    {
+      "arm": "compaction",
+      "turn": 31,
+      "round": 1,
+      "promptTokens": 17606,
+      "messages": 121
+    },
+    {
+      "arm": "compaction",
+      "turn": 31,
+      "round": 2,
+      "promptTokens": 17748,
+      "messages": 123
+    },
+    {
+      "arm": "compaction",
+      "turn": 32,
+      "round": 1,
+      "promptTokens": 18147,
+      "messages": 125
+    },
+    {
+      "arm": "compaction",
+      "turn": 32,
+      "round": 2,
+      "promptTokens": 18293,
+      "messages": 127
+    },
+    {
+      "arm": "compaction",
+      "turn": 33,
+      "round": 1,
+      "promptTokens": 18491,
+      "messages": 129
+    },
+    {
+      "arm": "compaction",
+      "turn": 33,
+      "round": 2,
+      "promptTokens": 18640,
+      "messages": 131
+    },
+    {
+      "arm": "compaction",
+      "turn": 34,
+      "round": 1,
+      "promptTokens": 19068,
+      "messages": 133
+    },
+    {
+      "arm": "compaction",
+      "turn": 34,
+      "round": 2,
+      "promptTokens": 19215,
+      "messages": 135
+    },
+    {
+      "arm": "compaction",
+      "turn": 35,
+      "round": 1,
+      "promptTokens": 19406,
+      "messages": 137
+    },
+    {
+      "arm": "compaction",
+      "turn": 35,
+      "round": 2,
+      "promptTokens": 19552,
+      "messages": 139
+    },
+    {
+      "arm": "compaction",
+      "turn": 36,
+      "round": 1,
+      "promptTokens": 20046,
+      "messages": 141
+    },
+    {
+      "arm": "compaction",
+      "turn": 36,
+      "round": 2,
+      "promptTokens": 20187,
+      "messages": 143
+    },
+    {
+      "arm": "compaction",
+      "turn": 37,
+      "round": 1,
+      "promptTokens": 20366,
+      "messages": 145
+    },
+    {
+      "arm": "compaction",
+      "turn": 37,
+      "round": 2,
+      "promptTokens": 20508,
+      "messages": 147
+    },
+    {
+      "arm": "compaction",
+      "turn": 38,
+      "round": 1,
+      "promptTokens": 20939,
+      "messages": 149
+    },
+    {
+      "arm": "compaction",
+      "turn": 38,
+      "round": 2,
+      "promptTokens": 21072,
+      "messages": 151
+    },
+    {
+      "arm": "compaction",
+      "turn": 39,
+      "round": 1,
+      "promptTokens": 21256,
+      "messages": 153
+    },
+    {
+      "arm": "compaction",
+      "turn": 39,
+      "round": 2,
+      "promptTokens": 21402,
+      "messages": 155
+    },
+    {
+      "arm": "compaction",
+      "turn": 40,
+      "round": 1,
+      "promptTokens": 21858,
+      "messages": 157,
+      "measuredTokens": 22636
+    },
+    {
+      "arm": "compaction",
+      "turn": 40,
+      "round": 2,
+      "promptTokens": 21999,
+      "messages": 159
+    },
+    {
+      "arm": "compaction",
+      "turn": 41,
+      "round": 1,
+      "promptTokens": 22190,
+      "messages": 161
+    },
+    {
+      "arm": "compaction",
+      "turn": 41,
+      "round": 2,
+      "promptTokens": 22330,
+      "messages": 163
+    },
+    {
+      "arm": "compaction",
+      "turn": 42,
+      "round": 1,
+      "promptTokens": 22838,
+      "messages": 165
+    },
+    {
+      "arm": "compaction",
+      "turn": 42,
+      "round": 2,
+      "promptTokens": 23003,
+      "messages": 167
+    },
+    {
+      "arm": "compaction",
+      "turn": 43,
+      "round": 1,
+      "promptTokens": 23190,
+      "messages": 169
+    },
+    {
+      "arm": "compaction",
+      "turn": 43,
+      "round": 2,
+      "promptTokens": 23336,
+      "messages": 171
+    },
+    {
+      "arm": "compaction",
+      "turn": 44,
+      "round": 1,
+      "promptTokens": 23773,
+      "messages": 173
+    },
+    {
+      "arm": "compaction",
+      "turn": 44,
+      "round": 2,
+      "promptTokens": 23928,
+      "messages": 175
+    },
+    {
+      "arm": "compaction",
+      "turn": 45,
+      "round": 1,
+      "promptTokens": 4825,
+      "messages": 25
+    },
+    {
+      "arm": "compaction",
+      "turn": 45,
+      "round": 2,
+      "promptTokens": 4974,
+      "messages": 27
+    },
+    {
+      "arm": "compaction",
+      "turn": 46,
+      "round": 1,
+      "promptTokens": 5358,
+      "messages": 29
+    },
+    {
+      "arm": "compaction",
+      "turn": 46,
+      "round": 2,
+      "promptTokens": 5512,
+      "messages": 31
+    },
+    {
+      "arm": "compaction",
+      "turn": 47,
+      "round": 1,
+      "promptTokens": 5689,
+      "messages": 33
+    },
+    {
+      "arm": "compaction",
+      "turn": 47,
+      "round": 2,
+      "promptTokens": 5827,
+      "messages": 35
+    },
+    {
+      "arm": "compaction",
+      "turn": 48,
+      "round": 1,
+      "promptTokens": 6337,
+      "messages": 37
+    },
+    {
+      "arm": "compaction",
+      "turn": 48,
+      "round": 2,
+      "promptTokens": 6487,
+      "messages": 39
+    },
+    {
+      "arm": "compaction",
+      "turn": 49,
+      "round": 1,
+      "promptTokens": 6686,
+      "messages": 41
+    },
+    {
+      "arm": "compaction",
+      "turn": 49,
+      "round": 2,
+      "promptTokens": 6969,
+      "messages": 43
+    },
+    {
+      "arm": "compaction",
+      "turn": 50,
+      "round": 1,
+      "promptTokens": 7925,
+      "messages": 45,
+      "measuredTokens": 7680
+    },
+    {
+      "arm": "compaction",
+      "turn": 50,
+      "round": 2,
+      "promptTokens": 8223,
+      "messages": 47
+    },
+    {
+      "arm": "compaction",
+      "turn": 51,
+      "round": 1,
+      "promptTokens": 8409,
+      "messages": 49
+    },
+    {
+      "arm": "compaction",
+      "turn": 51,
+      "round": 2,
+      "promptTokens": 8697,
+      "messages": 51
+    },
+    {
+      "arm": "compaction",
+      "turn": 52,
+      "round": 1,
+      "promptTokens": 9627,
+      "messages": 53
+    },
+    {
+      "arm": "compaction",
+      "turn": 52,
+      "round": 2,
+      "promptTokens": 9928,
+      "messages": 55
+    },
+    {
+      "arm": "compaction",
+      "turn": 53,
+      "round": 1,
+      "promptTokens": 10112,
+      "messages": 57
+    },
+    {
+      "arm": "compaction",
+      "turn": 53,
+      "round": 2,
+      "promptTokens": 10257,
+      "messages": 59
+    },
+    {
+      "arm": "compaction",
+      "turn": 54,
+      "round": 1,
+      "promptTokens": 10678,
+      "messages": 61
+    },
+    {
+      "arm": "compaction",
+      "turn": 54,
+      "round": 2,
+      "promptTokens": 10820,
+      "messages": 63
+    },
+    {
+      "arm": "compaction",
+      "turn": 55,
+      "round": 1,
+      "promptTokens": 11009,
+      "messages": 65
+    },
+    {
+      "arm": "compaction",
+      "turn": 55,
+      "round": 2,
+      "promptTokens": 11295,
+      "messages": 67
+    },
+    {
+      "arm": "compaction",
+      "turn": 56,
+      "round": 1,
+      "promptTokens": 12269,
+      "messages": 69
+    },
+    {
+      "arm": "compaction",
+      "turn": 56,
+      "round": 2,
+      "promptTokens": 12538,
+      "messages": 71
+    },
+    {
+      "arm": "compaction",
+      "turn": 57,
+      "round": 1,
+      "promptTokens": 12726,
+      "messages": 73
+    },
+    {
+      "arm": "compaction",
+      "turn": 57,
+      "round": 2,
+      "promptTokens": 12867,
+      "messages": 75
+    },
+    {
+      "arm": "compaction",
+      "turn": 58,
+      "round": 1,
+      "promptTokens": 13253,
+      "messages": 77
+    },
+    {
+      "arm": "compaction",
+      "turn": 58,
+      "round": 2,
+      "promptTokens": 13402,
+      "messages": 79
+    },
+    {
+      "arm": "compaction",
+      "turn": 59,
+      "round": 1,
+      "promptTokens": 13589,
+      "messages": 81
+    },
+    {
+      "arm": "compaction",
+      "turn": 59,
+      "round": 2,
+      "promptTokens": 13728,
+      "messages": 83
+    },
+    {
+      "arm": "compaction",
+      "turn": 60,
+      "round": 1,
+      "promptTokens": 14205,
+      "messages": 85,
+      "measuredTokens": 14201
+    },
+    {
+      "arm": "compaction",
+      "turn": 60,
+      "round": 2,
+      "promptTokens": 14354,
+      "messages": 87
+    },
+    {
+      "arm": "compaction",
+      "turn": 61,
+      "round": 1,
+      "promptTokens": 14545,
+      "messages": 89
+    },
+    {
+      "arm": "compaction",
+      "turn": 61,
+      "round": 2,
+      "promptTokens": 14694,
+      "messages": 91
+    },
+    {
+      "arm": "compaction",
+      "turn": 62,
+      "round": 1,
+      "promptTokens": 15159,
+      "messages": 93
+    },
+    {
+      "arm": "compaction",
+      "turn": 62,
+      "round": 2,
+      "promptTokens": 15307,
+      "messages": 95
+    },
+    {
+      "arm": "compaction",
+      "turn": 63,
+      "round": 1,
+      "promptTokens": 15495,
+      "messages": 97
+    },
+    {
+      "arm": "compaction",
+      "turn": 63,
+      "round": 2,
+      "promptTokens": 15642,
+      "messages": 99
+    },
+    {
+      "arm": "compaction",
+      "turn": 64,
+      "round": 1,
+      "promptTokens": 16132,
+      "messages": 101
+    },
+    {
+      "arm": "compaction",
+      "turn": 64,
+      "round": 2,
+      "promptTokens": 16273,
+      "messages": 103
+    },
+    {
+      "arm": "compaction",
+      "turn": 65,
+      "round": 1,
+      "promptTokens": 16459,
+      "messages": 105
+    },
+    {
+      "arm": "compaction",
+      "turn": 65,
+      "round": 2,
+      "promptTokens": 16600,
+      "messages": 107
+    },
+    {
+      "arm": "compaction",
+      "turn": 66,
+      "round": 1,
+      "promptTokens": 16979,
+      "messages": 109
+    },
+    {
+      "arm": "compaction",
+      "turn": 66,
+      "round": 2,
+      "promptTokens": 17120,
+      "messages": 111
+    },
+    {
+      "arm": "compaction",
+      "turn": 67,
+      "round": 1,
+      "promptTokens": 17308,
+      "messages": 113
+    },
+    {
+      "arm": "compaction",
+      "turn": 67,
+      "round": 2,
+      "promptTokens": 17454,
+      "messages": 115
+    },
+    {
+      "arm": "compaction",
+      "turn": 68,
+      "round": 1,
+      "promptTokens": 17993,
+      "messages": 117
+    },
+    {
+      "arm": "compaction",
+      "turn": 68,
+      "round": 2,
+      "promptTokens": 18167,
+      "messages": 119
+    },
+    {
+      "arm": "compaction",
+      "turn": 69,
+      "round": 1,
+      "promptTokens": 18361,
+      "messages": 121
+    },
+    {
+      "arm": "compaction",
+      "turn": 69,
+      "round": 2,
+      "promptTokens": 18510,
+      "messages": 123
+    },
+    {
+      "arm": "compaction",
+      "turn": 70,
+      "round": 1,
+      "promptTokens": 18951,
+      "messages": 125,
+      "measuredTokens": 19043
+    },
+    {
+      "arm": "compaction",
+      "turn": 70,
+      "round": 2,
+      "promptTokens": 19119,
+      "messages": 127
+    },
+    {
+      "arm": "compaction",
+      "turn": 71,
+      "round": 1,
+      "promptTokens": 19302,
+      "messages": 129
+    },
+    {
+      "arm": "compaction",
+      "turn": 71,
+      "round": 2,
+      "promptTokens": 19440,
+      "messages": 131
+    },
+    {
+      "arm": "compaction",
+      "turn": 72,
+      "round": 1,
+      "promptTokens": 19814,
+      "messages": 133
+    },
+    {
+      "arm": "compaction",
+      "turn": 72,
+      "round": 2,
+      "promptTokens": 19959,
+      "messages": 135
+    },
+    {
+      "arm": "compaction",
+      "turn": 73,
+      "round": 1,
+      "promptTokens": 20144,
+      "messages": 137
+    },
+    {
+      "arm": "compaction",
+      "turn": 73,
+      "round": 2,
+      "promptTokens": 20285,
+      "messages": 139
+    },
+    {
+      "arm": "compaction",
+      "turn": 74,
+      "round": 1,
+      "promptTokens": 20718,
+      "messages": 141
+    },
+    {
+      "arm": "compaction",
+      "turn": 74,
+      "round": 2,
+      "promptTokens": 20866,
+      "messages": 143
+    },
+    {
+      "arm": "compaction",
+      "turn": 75,
+      "round": 1,
+      "promptTokens": 21061,
+      "messages": 145
+    },
+    {
+      "arm": "compaction",
+      "turn": 75,
+      "round": 2,
+      "promptTokens": 21349,
+      "messages": 147
+    },
+    {
+      "arm": "compaction",
+      "turn": 76,
+      "round": 1,
+      "promptTokens": 22332,
+      "messages": 149
+    },
+    {
+      "arm": "compaction",
+      "turn": 76,
+      "round": 2,
+      "promptTokens": 22633,
+      "messages": 151
+    },
+    {
+      "arm": "compaction",
+      "turn": 77,
+      "round": 1,
+      "promptTokens": 22832,
+      "messages": 153
+    },
+    {
+      "arm": "compaction",
+      "turn": 77,
+      "round": 2,
+      "promptTokens": 23126,
+      "messages": 155
+    },
+    {
+      "arm": "compaction",
+      "turn": 78,
+      "round": 1,
+      "promptTokens": 24023,
+      "messages": 157
+    },
+    {
+      "arm": "compaction",
+      "turn": 78,
+      "round": 2,
+      "promptTokens": 24281,
+      "messages": 159
+    },
+    {
+      "arm": "compaction",
+      "turn": 79,
+      "round": 1,
+      "promptTokens": 6586,
+      "messages": 25
+    },
+    {
+      "arm": "compaction",
+      "turn": 79,
+      "round": 2,
+      "promptTokens": 6727,
+      "messages": 27
+    },
+    {
+      "arm": "compaction",
+      "turn": 80,
+      "round": 1,
+      "promptTokens": 7152,
+      "messages": 29,
+      "measuredTokens": 7230
+    },
+    {
+      "arm": "compaction",
+      "turn": 80,
+      "round": 2,
+      "promptTokens": 7321,
+      "messages": 31
+    }
+  ]
+}
