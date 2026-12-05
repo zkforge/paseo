@@ -4,7 +4,7 @@ import { Icon, Markdown, ScrollView, TextInput, useToast } from "@getpaseo/plugi
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { saveInstructions, saveMemory } from "../shared/ui-rpc.js";
+import { saveInstructions, saveMemory, saveSummary, type ContextStats } from "../shared/ui-rpc.js";
 import { queryKeys, useProjectContext } from "./data.js";
 
 function useStyles(theme: PluginTheme) {
@@ -74,6 +74,20 @@ function useStyles(theme: PluginTheme) {
         fontWeight: "600" as const,
       },
       path: { color: theme.colors.foregroundMuted, fontSize: 11, paddingHorizontal: 4 },
+      stats: {
+        flexDirection: "row" as const,
+        flexWrap: "wrap" as const,
+        gap: 6,
+        paddingHorizontal: 12,
+        paddingBottom: 12,
+      },
+      stat: {
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 6,
+        backgroundColor: theme.colors.surface2,
+      },
+      statText: { color: theme.colors.foregroundMuted, fontSize: 11 },
       error: { color: theme.colors.statusDanger, fontSize: 12, padding: 12 },
     }),
     [theme],
@@ -81,6 +95,33 @@ function useStyles(theme: PluginTheme) {
 }
 
 type Styles = ReturnType<typeof useStyles>;
+
+function formatTokens(value: number): string {
+  return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
+}
+
+/** How big the coordinator's context is now and how often it was compacted. */
+function StatChips({ stats, styles }: { stats: ContextStats; styles: Styles }) {
+  const chips = [
+    stats.lastPromptTokens !== null
+      ? `上一轮输入 ${formatTokens(stats.lastPromptTokens)} token`
+      : null,
+    stats.recentAveragePromptTokens !== null
+      ? `近 20 次平均 ${formatTokens(stats.recentAveragePromptTokens)}`
+      : null,
+    `压缩 ${stats.compactions} 次`,
+    stats.handoffs > 0 ? `换新 ${stats.handoffs} 次` : null,
+  ].filter((chip): chip is string => chip !== null);
+  return (
+    <View style={styles.stats} testID="coordinator-context-stats">
+      {chips.map((chip) => (
+        <View key={chip} style={styles.stat}>
+          <Text style={styles.statText}>{chip}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
 
 function EditableDoc({
   title,
@@ -92,6 +133,7 @@ function EditableDoc({
   styles,
   onSave,
   testID,
+  stats,
 }: {
   title: string;
   hint: string;
@@ -103,6 +145,8 @@ function EditableDoc({
   /** Resolves to an error message to show, or null when saved. */
   onSave(content: string): Promise<string | null>;
   testID: string;
+  /** Context-size numbers shown under the document. */
+  stats?: ContextStats;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -165,6 +209,7 @@ function EditableDoc({
           </>
         )}
       </View>
+      {stats ? <StatChips stats={stats} styles={styles} /> : null}
     </View>
   );
 }
@@ -177,6 +222,7 @@ export function ContextPanel({ project, theme }: { project: string; theme: Plugi
   const context = useProjectContext(project);
   const writeInstructions = useRpc(saveInstructions);
   const writeMemory = useRpc(saveMemory);
+  const writeSummary = useRpc(saveSummary);
 
   const reload = useCallback(
     () => queryClient.invalidateQueries({ queryKey: queryKeys.context(project) }),
@@ -215,6 +261,24 @@ export function ContextPanel({ project, theme }: { project: string; theme: Plugi
     [memoryHash, project, reload, toast, writeMemory],
   );
 
+  const summaryHash = context.data?.summaryHash ?? "";
+  const onSaveSummary = useCallback(
+    async (content: string) => {
+      try {
+        const result = await writeSummary({ project, content, baseHash: summaryHash });
+        await reload();
+        if (!result.ok) {
+          return "摘要在你编辑时被总管更新了。已载入最新内容，请在它的基础上重新修改。";
+        }
+        toast.show("摘要已保存，总管下一轮起按它继续", { variant: "success" });
+        return null;
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    },
+    [project, reload, summaryHash, toast, writeSummary],
+  );
+
   if (context.isError) return <Text style={styles.error}>{context.error.message}</Text>;
   if (!context.data) return <View style={styles.root} />;
 
@@ -241,6 +305,18 @@ export function ContextPanel({ project, theme }: { project: string; theme: Plugi
         styles={styles}
         onSave={onSaveMemory}
         testID="coordinator-memory"
+      />
+      <EditableDoc
+        title="对话摘要"
+        hint="对话变长时，总管把较早的几轮压缩成这份摘要，自己只带着摘要和最近几轮继续。完整对话仍在左边可以上翻。"
+        icon="History"
+        content={context.data.summary}
+        emptyText="还没有摘要。对话超过上下文预算后会自动生成。"
+        theme={theme}
+        styles={styles}
+        onSave={onSaveSummary}
+        testID="coordinator-summary"
+        stats={context.data.stats}
       />
       {context.data.cwd ? <Text style={styles.path}>项目目录：{context.data.cwd}</Text> : null}
       <Text style={styles.path}>数据目录：{context.data.dir}</Text>

@@ -5,7 +5,8 @@ import { useCallback, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { setThreadResolved, type ThreadRow } from "../shared/ui-rpc.js";
 import { useBoard, useRefreshBoard } from "./data.js";
-import { STATUS_ICON, STATUS_LABEL, providerLabel, statusColor } from "./status.js";
+import { FilesPanel } from "./files-panel.js";
+import { STATUS_ICON, STATUS_LABEL, providerLabel } from "./status.js";
 
 const THREAD_COMPOSER = { placeholder: "引导此讨论串…" };
 
@@ -44,6 +45,7 @@ function useStyles(theme: PluginTheme) {
       },
       pillText: { color: theme.colors.foreground, fontSize: 12 },
       chat: { flex: 1, minHeight: 0 },
+      hidden: { display: "none" as const },
       banner: {
         flexDirection: "row" as const,
         alignItems: "center" as const,
@@ -56,8 +58,79 @@ function useStyles(theme: PluginTheme) {
         backgroundColor: theme.colors.surface1,
       },
       bannerText: { flex: 1, color: theme.colors.foreground, fontSize: 13 },
+      switcher: {
+        flexDirection: "row" as const,
+        gap: 4,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderBottomWidth: 1,
+        borderColor: theme.colors.border,
+      },
+      switch: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 4,
+        paddingHorizontal: 10,
+        height: 26,
+        borderRadius: 6,
+      },
+      switchActive: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 4,
+        paddingHorizontal: 10,
+        height: 26,
+        borderRadius: 6,
+        backgroundColor: theme.colors.surface2,
+      },
+      switchText: { color: theme.colors.foregroundMuted, fontSize: 12 },
+      switchTextActive: {
+        color: theme.colors.foreground,
+        fontSize: 12,
+        fontWeight: "600" as const,
+      },
     }),
     [theme],
+  );
+}
+
+type Pane = "chat" | "files";
+type Styles = ReturnType<typeof useStyles>;
+
+function PaneSwitch({
+  value,
+  label,
+  icon,
+  active,
+  theme,
+  styles,
+  onSelect,
+}: {
+  value: Pane;
+  label: string;
+  icon: string;
+  active: boolean;
+  theme: PluginTheme;
+  styles: Styles;
+  onSelect(value: Pane): void;
+}) {
+  const a11y = useMemo(() => ({ selected: active }), [active]);
+  const press = useCallback(() => onSelect(value), [onSelect, value]);
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={a11y}
+      style={active ? styles.switchActive : styles.switch}
+      onPress={press}
+      testID={`coordinator-thread-pane-${value}`}
+    >
+      <Icon
+        name={icon}
+        size={13}
+        color={active ? theme.colors.foreground : theme.colors.foregroundMuted}
+      />
+      <Text style={active ? styles.switchTextActive : styles.switchText}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -84,6 +157,8 @@ export function ThreadView({
   const board = useBoard(project);
   const row = board.data?.threads.find((item) => item.id === thread.id) ?? thread;
   const resolved = row.status === "resolved";
+  const [pane, setPane] = useState<Pane>("chat");
+  const fileScope = useMemo(() => ({ project, threadId: thread.id }), [project, thread.id]);
 
   const toggleResolved = useCallback(async () => {
     setBusy(true);
@@ -130,7 +205,7 @@ export function ThreadView({
           <Icon
             name={resolved ? "RotateCcw" : STATUS_ICON.resolved}
             size={13}
-            color={resolved ? theme.colors.foreground : statusColor(theme, "ready_for_review")}
+            color={resolved ? theme.colors.foreground : theme.colors.statusSuccess}
           />
           <Text style={styles.pillText}>{resolved ? "重新打开" : "已解决"}</Text>
         </Pressable>
@@ -145,7 +220,28 @@ export function ThreadView({
           </Pressable>
         ) : null}
       </View>
-      {resolved ? (
+      <View style={styles.switcher} accessibilityRole="tablist">
+        <PaneSwitch
+          value="chat"
+          label="对话"
+          icon="MessageSquare"
+          active={pane === "chat"}
+          theme={theme}
+          styles={styles}
+          onSelect={setPane}
+        />
+        <PaneSwitch
+          value="files"
+          label="文件和改动"
+          icon="FolderTree"
+          active={pane === "files"}
+          theme={theme}
+          styles={styles}
+          onSelect={setPane}
+        />
+      </View>
+      {pane === "files" ? <FilesPanel scope={fileScope} theme={theme} /> : null}
+      {pane === "chat" && resolved ? (
         <View style={styles.banner}>
           <Icon name="CircleCheck" size={16} color={theme.colors.foregroundMuted} />
           <Text style={styles.bannerText}>
@@ -153,7 +249,7 @@ export function ThreadView({
           </Text>
         </View>
       ) : null}
-      <View style={styles.chat}>
+      <View style={pane === "chat" ? styles.chat : styles.hidden}>
         {typeof AgentChat === "function" ? (
           <AgentChat
             key={row.agentId}

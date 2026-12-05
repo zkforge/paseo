@@ -103,7 +103,7 @@ describe("deriveThreadStatus", () => {
       "finished turn",
       { ...record, lastEvent: { event: "finished", at: "x" } },
       { status: "idle", pendingPermissions: 0 },
-      "ready_for_review",
+      "idle",
     ],
     [
       "finished but asked a question",
@@ -116,6 +116,18 @@ describe("deriveThreadStatus", () => {
       "waiting_on_you",
     ],
     ["errored", { ...record, lastEvent: { event: "errored", at: "x" } }, null, "waiting_on_you"],
+    [
+      "canceled turn",
+      { ...record, lastEvent: { event: "canceled", at: "x" } },
+      null,
+      "waiting_on_you",
+    ],
+    [
+      "agent stopped",
+      { ...record, lastEvent: { event: "finished", at: "x" } },
+      { status: "closed", pendingPermissions: 0 },
+      "waiting_on_you",
+    ],
     ["resolved", { ...record, resolvedAt: "x" }, null, "resolved"],
   ])("%s", (_name, thread, live, expected) => {
     expect(deriveThreadStatus(thread, live).status).toBe(expected);

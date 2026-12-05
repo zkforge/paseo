@@ -3,6 +3,13 @@ import { z } from "zod";
 import { THREAD_LABELS } from "./coordinator-tools.js";
 import { ProjectStore, reportedStatusSchema } from "./project-store.js";
 
+/** The names createThreadTools uses; report_status only when the agent is a thread. */
+export const THREAD_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "read_memory",
+  "update_memory",
+  "report_status",
+]);
+
 /**
  * Tools every thread agent gets through `agent.open.before`. Definitions stay in the plugin
  * process; the labels of the agent being opened are bound here, so each tool knows its project

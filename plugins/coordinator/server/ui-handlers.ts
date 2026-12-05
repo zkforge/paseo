@@ -2,15 +2,18 @@ import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import type {
+  ContextStats,
   CoordinatorSummary,
+  FileScope,
   ProjectSummary,
   ThreadCounts,
   ThreadRow,
 } from "../shared/ui-rpc.js";
 import { firstParagraph } from "../shared/text.js";
+import { diffFile, listChanges, listDirectory, readPreview } from "./files.js";
 import { THREAD_LABELS } from "./coordinator-tools.js";
 import { COORDINATOR_ROLE, hostedCoordinatorFor } from "./hosted-coordinator.js";
-import { ProjectStore, projectKeyFor } from "./project-store.js";
+import { ProjectStore, projectKeyFor, type MetricRecord } from "./project-store.js";
 import { resolveSettings } from "./settings.js";
 import { deriveThreadStatus, type LiveAgentState } from "./thread-board.js";
 
@@ -124,7 +127,7 @@ async function boardRows(paseo: PaseoApi, store: ProjectStore): Promise<ThreadRo
 }
 
 function countRows(rows: ThreadRow[]): ThreadCounts {
-  const counts: ThreadCounts = { working: 0, waiting_on_you: 0, ready_for_review: 0, resolved: 0 };
+  const counts: ThreadCounts = { working: 0, waiting_on_you: 0, idle: 0, resolved: 0 };
   for (const row of rows) counts[row.status] += 1;
   return counts;
 }
@@ -139,6 +142,16 @@ export async function handleListProjects(
     const key = coordinatorProject(agent, homeDir);
     if (!key) continue;
     coordinators.set(key, [...(coordinators.get(key) ?? []), agent]);
+  }
+  // A coordinator that handed off to a fresh agent stays as history but is no longer listed.
+  for (const [key, agents] of coordinators) {
+    const { successors } = await new ProjectStore(homeDir, key).readHandoffs().catch(() => ({
+      successors: {} as Record<string, string>,
+    }));
+    coordinators.set(
+      key,
+      agents.filter((agent) => !successors[agent.id]),
+    );
   }
 
   let keys: string[] = [];
@@ -209,12 +222,30 @@ export async function handleSetThreadResolved(input: {
   return { ok: updated !== null };
 }
 
+export function contextStats(metrics: readonly MetricRecord[]): ContextStats {
+  const turns = metrics.filter((metric) => metric.kind === "turn");
+  const recent = turns.slice(-20);
+  const compactions = metrics.filter((metric) => metric.kind === "compaction");
+  return {
+    lastPromptTokens: turns.at(-1)?.promptTokens ?? null,
+    recentAveragePromptTokens: recent.length
+      ? Math.round(recent.reduce((total, metric) => total + metric.promptTokens, 0) / recent.length)
+      : null,
+    turns: turns.length,
+    compactions: compactions.length,
+    handoffs: metrics.filter((metric) => metric.kind === "handoff").length,
+    lastCompactedAt: metrics.findLast((metric) => metric.kind !== "turn")?.at ?? null,
+  };
+}
+
 export async function handleGetContext(input: { project: string }) {
   const store = new ProjectStore(home(), input.project);
-  const [file, instructions, memory] = await Promise.all([
+  const [file, instructions, memory, summary, metrics] = await Promise.all([
     readProjectFile(store.dir),
     store.readInstructions(),
     store.readMemory(),
+    store.readSummary(),
+    store.readMetrics(),
   ]);
   return {
     cwd: file?.cwd ?? null,
@@ -222,7 +253,24 @@ export async function handleGetContext(input: { project: string }) {
     instructions,
     memory: memory.content,
     memoryHash: memory.hash,
+    summary: summary.content,
+    summaryHash: summary.hash,
+    stats: contextStats(metrics),
   };
+}
+
+export async function handleSaveSummary(input: {
+  project: string;
+  content: string;
+  baseHash: string;
+}) {
+  const result = await new ProjectStore(home(), input.project).writeSummary(
+    input.content,
+    input.baseHash,
+  );
+  return result.ok
+    ? { ok: true as const, hash: result.hash }
+    : { ok: false as const, content: result.current.content, hash: result.current.hash };
 }
 
 export async function handleSaveInstructions(input: { project: string; content: string }) {
@@ -244,6 +292,17 @@ export async function handleSaveMemory(input: {
     : { ok: false as const, content: result.current.content, hash: result.current.hash };
 }
 
+/** Paseo creates agents from "provider/model"; a bare provider gets its default model. */
+async function withDefaultModel(paseo: PaseoApi, provider: string, cwd: string): Promise<string> {
+  if (provider.includes("/")) return provider;
+  const listed = await paseo.providers.listModels(provider, { cwd });
+  if (listed.error) throw new Error(listed.error);
+  const models = listed.models ?? [];
+  const model = models.find((candidate) => candidate.isDefault) ?? models[0];
+  if (!model) throw new Error(`Provider ${provider} lists no models`);
+  return `${provider}/${model.id}`;
+}
+
 export async function handleCreateCoordinator(
   input: { cwd: string; provider: string },
   { paseo }: PluginHandlerContext,
@@ -253,9 +312,44 @@ export async function handleCreateCoordinator(
   const api = input.provider.split("/")[0] === API_PROVIDER;
   const handle = await paseo.agents.create({
     cwd: input.cwd,
-    config: { provider: input.provider },
+    config: { provider: await withDefaultModel(paseo, input.provider, input.cwd) },
     title: "总管",
     labels: api ? {} : { [THREAD_LABELS.role]: COORDINATOR_ROLE },
   });
   return { agentId: handle.id, project: store.key };
+}
+
+/** The directory a Files request reads: the thread's working directory, or the project's. */
+async function fileRoot(paseo: PaseoApi, scope: FileScope): Promise<string> {
+  const store = new ProjectStore(home(), scope.project);
+  if (scope.threadId) {
+    const record = (await store.listThreads()).find((item) => item.id === scope.threadId);
+    if (!record) throw new Error(`Unknown thread ${scope.threadId}`);
+    const agent = (await paseo.agents.ref(record.agentId).refresh())?.agent;
+    if (agent?.cwd) return agent.cwd;
+  }
+  const cwd = (await readProjectFile(store.dir))?.cwd;
+  if (!cwd) throw new Error(`Project ${scope.project} has no directory`);
+  return cwd;
+}
+
+export async function handleListFiles(
+  input: FileScope & { path: string },
+  { paseo }: PluginHandlerContext,
+) {
+  const root = await fileRoot(paseo, input);
+  return { root, ...(await listDirectory(root, input.path)) };
+}
+
+export async function handleReadFile(
+  input: FileScope & { path: string; view: "content" | "diff" },
+  { paseo }: PluginHandlerContext,
+) {
+  const root = await fileRoot(paseo, input);
+  return input.view === "diff" ? diffFile(root, input.path) : readPreview(root, input.path);
+}
+
+export async function handleListChanges(input: FileScope, { paseo }: PluginHandlerContext) {
+  const changes = await listChanges(await fileRoot(paseo, input));
+  return changes ? { git: true as const, changes } : { git: false as const };
 }

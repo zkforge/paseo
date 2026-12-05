@@ -173,6 +173,10 @@ function createConnection(
       mode: toMode(input.config.mode),
       effort: settings.effort,
       maxTranscriptMessages: settings.maxTranscriptMessages,
+      contextBudget: settings.contextBudget,
+      keepRecentTurns: settings.keepRecentTurns,
+      summaryModel: settings.summaryModel,
+      memoryMaxChars: settings.memoryMaxChars,
     });
     const persistence: ProviderPersistence = {
       version: 1,
@@ -251,7 +255,7 @@ function createConnection(
       result = {
         status: "failed",
         error: error instanceof Error ? error.message : String(error),
-        usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
+        usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0 },
         rounds: 0,
       };
     } finally {
@@ -292,6 +296,17 @@ function createConnection(
       metrics: [
         { label: "Model", value: live.coordinator.model },
         { label: "Rounds", value: String(result.rounds) },
+        ...(live.coordinator.state.lastPromptTokens
+          ? [{ label: "Context", value: `${live.coordinator.state.lastPromptTokens} tokens` }]
+          : []),
+        ...(result.compaction && !result.compaction.error
+          ? [
+              {
+                label: "Compacted",
+                value: `${result.compaction.removedMessages} older messages into the summary`,
+              },
+            ]
+          : []),
       ],
     });
     if (capabilities.includes("session.metrics")) {
@@ -304,6 +319,7 @@ function createConnection(
             label: "Tokens in / out",
             value: `${live.totals.inputTokens} / ${live.totals.outputTokens}`,
           },
+          { label: "Compactions", value: String(live.coordinator.state.compactions) },
         ],
       });
     }

@@ -12,6 +12,7 @@ import {
   type ToolContext,
 } from "./coordinator-tools.js";
 import { parseIncoming } from "./envelope.js";
+import { saveHandoffSummary, writeHandoffInput } from "./handoff.js";
 import { HOSTED_THREAD_METADATA, createPaseoApiTools } from "./paseo-api-tools.js";
 import type { HostedThreadMetadata } from "./paseo-api-tools.js";
 import { ProjectStore } from "./project-store.js";
@@ -59,7 +60,7 @@ How you work as coordinator:
 - Answer simple questions yourself. Open a thread when work needs its own agent (reading or changing code, running commands, research), and open several threads when parts can run in parallel. Use create_thread, not Paseo's create_agent: create_thread records the thread, writes its brief and wakes you when it ends.
 - Give every thread a clear goal it can finish on its own. To pass on the user's own words verbatim, call create_thread or send_to_thread with cite_message_ids ["latest"], which copies the user's latest message.
 - After opening threads, tell the user in one or two sentences what you started, then end your turn. Do not poll or wait: a message tagged <${EVENT_TAG}> arrives when a thread finishes.
-- When such a message arrives, call list_threads. When every thread you started for a request is ready_for_review, write the user one short summary of the results. If some are still working, end your turn.
+- When such a message arrives, call list_threads. When every thread you started for a request is idle (it finished its turn and waits for you), write the user one short summary of the results. Idle is not done: resolve a thread only when its work is truly over. If some are still working, end your turn.
 - Use send_to_thread for a follow-up and inspect_thread when a message is not enough to understand a result.
 - Keep project memory current with read_memory and update_memory when you learn a lasting fact. Your write must name the hash you read.
 
@@ -103,7 +104,17 @@ export function createHostedCoordinatorTools(input: {
   coordinator: HostedCoordinator;
 }): AgentToolDefinition[] {
   const store = new ProjectStore(input.home, input.coordinator.projectKey);
-  return COORDINATOR_TOOLS.map((tool) =>
+  const handoff = defineAgentTool({
+    name: "write_handoff",
+    description:
+      'Only when a <coordinator-event event="handoff"> message asks for it: save the summary a fresh coordinator session will continue from.',
+    input: writeHandoffInput,
+    async execute(toolInput, { agent }) {
+      await saveHandoffSummary(store, agent.id, toolInput.summary);
+      return { text: "Saved. End your turn now; a fresh session takes over." };
+    },
+  });
+  const tools = COORDINATOR_TOOLS.map((tool) =>
     defineAgentTool({
       name: tool.name,
       description: tool.description,
@@ -126,6 +137,7 @@ export function createHostedCoordinatorTools(input: {
       },
     }),
   );
+  return [...tools, handoff];
 }
 
 export function hostedThreadOf(
@@ -202,8 +214,10 @@ export async function wakeCoordinator(input: {
       ...(detail ? { text: detail.slice(0, 2000) } : {}),
     },
   }));
+  // A coordinator that handed off is replaced by its successor.
+  const coordinatorAgentId = await store.currentCoordinator(input.thread.coordinatorAgentId);
   await input.paseo.agents
-    .ref(input.thread.coordinatorAgentId)
+    .ref(coordinatorAgentId)
     .send(renderThreadEvent({ thread: input.thread, event: input.event, detail }), {
       sourceAgentId: input.threadAgentId,
       activeTurnBehavior: "queue",

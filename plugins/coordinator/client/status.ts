@@ -5,21 +5,21 @@ import type { ThreadStatus } from "../shared/ui-rpc.js";
 export const STATUS_ORDER: readonly ThreadStatus[] = [
   "waiting_on_you",
   "working",
-  "ready_for_review",
+  "idle",
   "resolved",
 ];
 
 export const STATUS_LABEL: Record<ThreadStatus, string> = {
   waiting_on_you: "等你处理",
   working: "进行中",
-  ready_for_review: "待验收",
+  idle: "空闲",
   resolved: "已解决",
 };
 
 export const STATUS_ICON: Record<ThreadStatus, string> = {
   waiting_on_you: "CircleAlert",
   working: "LoaderCircle",
-  ready_for_review: "CircleCheck",
+  idle: "CirclePause",
   resolved: "CircleCheckBig",
 };
 
@@ -29,8 +29,8 @@ export function statusColor(theme: PluginTheme, status: ThreadStatus): string {
       return theme.colors.statusWarning;
     case "working":
       return theme.colors.accent;
-    case "ready_for_review":
-      return theme.colors.statusSuccess;
+    case "idle":
+      return theme.colors.foreground;
     case "resolved":
       return theme.colors.foregroundMuted;
   }
