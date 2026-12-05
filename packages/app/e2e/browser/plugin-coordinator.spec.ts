@@ -190,6 +190,38 @@ test.describe("Coordinator project screen", () => {
         await expect(page.getByText("等你处理 · 1")).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath("coordinator-phone-board.png") });
       });
+
+      await test.step("a thread's decision card waits on the board and a click answers it", async () => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        const deciding = await mcpAs(opened[2]!.agentId);
+        await call(deciding, "request_decision", {
+          question: "部署到哪里？",
+          options: [
+            { label: "Vercel", consequence: "免费额度够用，自动预览每个 PR。" },
+            { label: "自己的服务器", consequence: "要配 Nginx 和证书，但完全可控。" },
+          ],
+          recommended: 0,
+          reason: "个人网站流量小，省心优先。",
+        });
+        await deciding.close();
+        // The thread ends a turn with the card open; the inbox reports it to the coordinator.
+        await workspace.client.sendMessage(opened[2]!.agentId, "等用户选部署方案。");
+        await workspace.client.waitForFinish(opened[2]!.agentId, 30_000);
+
+        await expect(page.getByText("需要你做个决定").first()).toBeVisible({ timeout: 15_000 });
+        const card = side(page).getByTestId("coordinator-decision-card");
+        await expect(card).toBeVisible();
+        await expect(card.getByText("推荐", { exact: true })).toBeVisible();
+        await expect(page.getByTestId("coordinator-digest-header").first()).toBeVisible();
+        await page.screenshot({ path: testInfo.outputPath("coordinator-decision.png") });
+
+        // The choice goes to the thread as the user's message; the card leaves the board.
+        await card.getByTestId("coordinator-decision-option-1").click();
+        await expect(side(page).getByTestId("coordinator-decision-card")).toHaveCount(0, {
+          timeout: 15_000,
+        });
+        await page.screenshot({ path: testInfo.outputPath("coordinator-decision-answered.png") });
+      });
     } finally {
       await client.removePlugin(PLUGIN_ID).catch(() => undefined);
       await client

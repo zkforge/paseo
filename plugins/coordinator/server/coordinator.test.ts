@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { trimForNewEpoch } from "./coordinator-session.js";
 import { COORDINATOR_TOOL_DEFINITIONS, pickChildMode } from "./coordinator-tools.js";
 import { parseIncoming } from "./envelope.js";
-import { hostedCoordinatorFor, hostedThreadOf, renderThreadEvent } from "./hosted-coordinator.js";
+import { hostedCoordinatorFor, hostedThreadOf } from "./hosted-coordinator.js";
 import { createAnthropicClient, type ChatMessage } from "./llm.js";
 import { ProjectStore, type ThreadRecord } from "./project-store.js";
 import { deriveThreadStatus } from "./thread-board.js";
@@ -200,18 +200,6 @@ describe("hosted coordinator", () => {
     expect(hostedThreadOf({ "coordinator.thread": thread })).toEqual(thread);
     expect(hostedThreadOf({ "coordinator.thread": { projectKey: "p" } })).toBe(null);
     expect(hostedThreadOf({})).toBe(null);
-  });
-
-  test("a wake message escapes the title so it cannot close the tag", () => {
-    const text = renderThreadEvent({
-      thread: { projectKey: "p", threadId: "t1", coordinatorAgentId: "a1", title: 'x" event="y' },
-      event: "finished",
-      detail: "Done.",
-    });
-    expect(text.split("\n")[0]).toBe(
-      '<coordinator-event thread="t1" title="x&#34; event=&#34;y" event="finished">',
-    );
-    expect(text).toContain("Done.");
   });
 });
 

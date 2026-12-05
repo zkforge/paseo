@@ -4,17 +4,20 @@ import path from "node:path";
 import type {
   ContextStats,
   CoordinatorSummary,
+  DecisionCard,
   FileScope,
   ProjectSummary,
   ThreadCounts,
   ThreadRow,
 } from "../shared/ui-rpc.js";
 import { firstParagraph } from "../shared/text.js";
+import { answerDecision, getDecision, listDecisions, type DecisionRecord } from "./decisions.js";
 import { diffFile, listChanges, listDirectory, readPreview } from "./files.js";
+import { isAway, type InboxRouter } from "./inbox.js";
 import { THREAD_LABELS } from "./coordinator-tools.js";
 import { COORDINATOR_ROLE, hostedCoordinatorFor } from "./hosted-coordinator.js";
 import { ProjectStore, projectKeyFor, type MetricRecord } from "./project-store.js";
-import { resolveSettings } from "./settings.js";
+import { inboxSettings, resolveSettings } from "./settings.js";
 import { deriveThreadStatus, type LiveAgentState } from "./thread-board.js";
 
 /**
@@ -95,16 +98,20 @@ async function readProjectFile(dir: string): Promise<{ cwd?: string; name?: stri
 }
 
 async function boardRows(paseo: PaseoApi, store: ProjectStore): Promise<ThreadRow[]> {
-  const [records, agents] = await Promise.all([
+  const [records, agents, decisions] = await Promise.all([
     store.listThreads(),
     listAgents(paseo, { [THREAD_LABELS.project]: store.key }).catch(() => []),
+    listDecisions(store, { status: "open" }).catch(() => []),
   ]);
   const byId = new Map(agents.map((agent) => [agent.id, agent]));
+  const openByThread = new Map(decisions.map((decision) => [decision.threadId, decision]));
   return records.map((record) => {
     const agent = byId.get(record.agentId);
+    const decision = openByThread.get(record.id);
     const { status, reason } = deriveThreadStatus(
       record,
       record.resolvedAt ? null : liveState(agent),
+      decision,
     );
     const latest = [record.reported?.at, record.lastEvent?.at, agent?.updatedAt, record.updatedAt]
       .filter((value): value is string => Boolean(value))
@@ -122,6 +129,7 @@ async function boardRows(paseo: PaseoApi, store: ProjectStore): Promise<ThreadRo
       summary: firstParagraph(record.reported?.summary ?? record.lastEvent?.text),
       createdAt: record.createdAt,
       updatedAt: latest,
+      decisionId: decision?.id ?? null,
     };
   });
 }
@@ -352,4 +360,69 @@ export async function handleReadFile(
 export async function handleListChanges(input: FileScope, { paseo }: PluginHandlerContext) {
   const changes = await listChanges(await fileRoot(paseo, input));
   return changes ? { git: true as const, changes } : { git: false as const };
+}
+
+// Presence and decision cards -------------------------------------------------------------------
+
+export async function handlePresencePing(
+  router: InboxRouter,
+  input: { project: string },
+  { paseo }: PluginHandlerContext,
+) {
+  await router.touch({ projectKey: input.project, source: "page", paseo });
+  const inbox = await router.read(router.store(input.project));
+  return {
+    away: isAway(inbox.lastActiveAt, Date.now(), inboxSettings(resolveSettings())),
+    held: inbox.held.length,
+  };
+}
+
+async function toCard(store: ProjectStore, decision: DecisionRecord): Promise<DecisionCard> {
+  const thread = await store.getThread(decision.threadId).catch(() => null);
+  return {
+    id: decision.id,
+    threadId: decision.threadId,
+    threadTitle: thread?.title ?? decision.threadId,
+    question: decision.question,
+    options: decision.options,
+    recommended: decision.recommended,
+    reason: decision.reason ?? null,
+    status: decision.status,
+    answer: decision.answer ?? null,
+  };
+}
+
+export async function handleGetDecision(input: { project: string; id: string }) {
+  const store = new ProjectStore(home(), input.project);
+  const decision = await getDecision(store, input.id).catch(() => null);
+  return { decision: decision ? await toCard(store, decision) : null };
+}
+
+/**
+ * The user clicked an option. Their choice goes to the thread as the user's own message (no
+ * sender agent), because it is: the click came from the person in the app.
+ */
+export async function handleAnswerDecision(
+  router: InboxRouter,
+  input: { project: string; id: string; choice: number },
+  { paseo }: PluginHandlerContext,
+) {
+  const store = new ProjectStore(home(), input.project);
+  const result = await answerDecision(store, { id: input.id, choice: input.choice, by: "user" });
+  if (!result.ok) {
+    return {
+      ok: false as const,
+      reason: result.reason,
+      decision: result.decision ? await toCard(store, result.decision) : null,
+    };
+  }
+  await paseo.agents
+    .ref(result.decision.threadAgentId)
+    .send(result.message, { activeTurnBehavior: "queue" });
+  await store.updateThread(result.decision.threadId, (record) => {
+    const { reported: _reported, lastEvent: _lastEvent, ...rest } = record;
+    return rest;
+  });
+  await router.touch({ projectKey: input.project, source: "decision", paseo });
+  return { ok: true as const, decision: await toCard(store, result.decision) };
 }

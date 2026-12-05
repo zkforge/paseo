@@ -1,12 +1,14 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
+import { AppState } from "react-native";
 import {
   getBoard,
   getContext,
   listChanges,
   listFiles,
   listProjects,
+  presencePing,
   readFile,
   type FileScope,
 } from "../shared/ui-rpc.js";
@@ -91,4 +93,27 @@ export function useFilePreview(scope: FileScope, path: string, view: "content" |
     queryFn: () => read({ ...scope, path, view }),
     refetchInterval: FILES_POLL_MS,
   });
+}
+
+/** Paseo has no presence API: an open, visible project page tells the plugin the user is here. */
+const PRESENCE_PING_MS = 60_000;
+
+export function usePresence(project: string) {
+  const ping = useRpc(presencePing);
+  useEffect(() => {
+    const send = () => {
+      if (AppState.currentState !== "active") return;
+      void ping({ project }).catch(() => undefined);
+    };
+    send();
+    const timer = setInterval(send, PRESENCE_PING_MS);
+    // Coming back to the app counts at once, so a held catch-up arrives without waiting a minute.
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") send();
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [ping, project]);
 }

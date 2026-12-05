@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import type { ThreadRow, ThreadStatus } from "../shared/ui-rpc.js";
 import { useBoard } from "./data.js";
+import { DecisionCardBody } from "./decision-card.js";
 import { STATUS_ICON, STATUS_LABEL, STATUS_ORDER, relativeTime, statusColor } from "./status.js";
 
 function useStyles(theme: PluginTheme) {
@@ -47,6 +48,7 @@ function useStyles(theme: PluginTheme) {
       time: { color: theme.colors.foregroundMuted, fontSize: 11 },
       summary: { color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17 },
       reason: { fontSize: 11, color: theme.colors.statusWarning },
+      decision: { paddingLeft: 42, paddingRight: 16, paddingBottom: 8 },
       list: { flex: 1 },
       listContent: { paddingBottom: 24 },
       empty: {
@@ -89,14 +91,17 @@ const REASON_LABEL: Record<string, string> = {
   "agent errored": "出错了",
   "reported needs_input": "在问你问题",
   "reported blocked": "卡住了",
+  "decision pending": "需要你做个决定",
 };
 
 function ThreadListRow({
+  project,
   row,
   theme,
   styles,
   onOpen,
 }: {
+  project: string;
   row: ThreadRow;
   theme: PluginTheme;
   styles: Styles;
@@ -105,37 +110,50 @@ function ThreadListRow({
   const press = useCallback(() => onOpen(row), [onOpen, row]);
   const reason = row.status === "waiting_on_you" ? (REASON_LABEL[row.reason] ?? row.reason) : null;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${row.title}，${STATUS_LABEL[row.status]}`}
-      style={styles.rowStyle}
-      onPress={press}
-      testID={`coordinator-thread-${row.id}`}
-    >
-      <View style={styles.rowIcon}>
-        <RowIcon row={row} theme={theme} />
-      </View>
-      <View style={styles.rowBody}>
-        <View style={styles.rowTop}>
-          <Text style={styles.title} numberOfLines={1}>
-            {row.title}
-          </Text>
-          <Text style={styles.time}>{relativeTime(row.updatedAt)}</Text>
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${row.title}，${STATUS_LABEL[row.status]}`}
+        style={styles.rowStyle}
+        onPress={press}
+        testID={`coordinator-thread-${row.id}`}
+      >
+        <View style={styles.rowIcon}>
+          <RowIcon row={row} theme={theme} />
         </View>
-        {reason ? (
-          <Text style={styles.reason} numberOfLines={1}>
-            {reason}
+        <View style={styles.rowBody}>
+          <View style={styles.rowTop}>
+            <Text style={styles.title} numberOfLines={1}>
+              {row.title}
+            </Text>
+            <Text style={styles.time}>{relativeTime(row.updatedAt)}</Text>
+          </View>
+          {reason ? (
+            <Text style={styles.reason} numberOfLines={1}>
+              {reason}
+            </Text>
+          ) : null}
+          <Text style={styles.summary} numberOfLines={2}>
+            {row.summary ?? row.goal}
           </Text>
-        ) : null}
-        <Text style={styles.summary} numberOfLines={2}>
-          {row.summary ?? row.goal}
-        </Text>
-      </View>
-    </Pressable>
+        </View>
+      </Pressable>
+      {row.decisionId ? (
+        <View style={styles.decision}>
+          <DecisionCardBody
+            project={project}
+            id={row.decisionId}
+            theme={theme}
+            showThread={false}
+          />
+        </View>
+      ) : null}
+    </View>
   );
 }
 
 function Group({
+  project,
   status,
   rows,
   theme,
@@ -143,6 +161,7 @@ function Group({
   collapsedByDefault,
   onOpen,
 }: {
+  project: string;
   status: ThreadStatus;
   rows: ThreadRow[];
   theme: PluginTheme;
@@ -168,7 +187,14 @@ function Group({
       {collapsed
         ? null
         : rows.map((row) => (
-            <ThreadListRow key={row.id} row={row} theme={theme} styles={styles} onOpen={onOpen} />
+            <ThreadListRow
+              key={row.id}
+              project={project}
+              row={row}
+              theme={theme}
+              styles={styles}
+              onOpen={onOpen}
+            />
           ))}
     </View>
   );
@@ -226,6 +252,7 @@ export function BoardPanel({
         {groups.map((group) => (
           <Group
             key={group.status}
+            project={project}
             status={group.status}
             rows={group.rows}
             theme={theme}

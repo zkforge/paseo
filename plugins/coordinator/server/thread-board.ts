@@ -1,5 +1,7 @@
+import { listDecisions, type DecisionRecord } from "./decisions.js";
 import type { PaseoTools } from "./paseo-mcp.js";
 import type { ProjectStore, ThreadRecord, ThreadStatus } from "./project-store.js";
+import { escapeXml, quoteRelay } from "./trust.js";
 
 /** What Paseo reports for a thread's agent, reduced to what the board needs. */
 export interface LiveAgentState {
@@ -14,6 +16,8 @@ export interface BoardRow {
   /** Why the row has its status, in a few words. */
   reason: string;
   live: LiveAgentState | null;
+  /** The thread's open decision card, if it posted one the user has not answered. */
+  decision?: DecisionRecord;
 }
 
 /**
@@ -27,8 +31,11 @@ export interface BoardRow {
 export function deriveThreadStatus(
   record: ThreadRecord,
   live: LiveAgentState | null,
+  openDecision?: Pick<DecisionRecord, "id"> | null,
 ): { status: ThreadStatus; reason: string } {
   if (record.resolvedAt) return { status: "resolved", reason: "resolved" };
+  const running = live?.status === "running" || live?.status === "initializing";
+  if (openDecision && !running) return { status: "waiting_on_you", reason: "decision pending" };
   const waiting = waitingReason(record, live);
   if (waiting) return { status: "waiting_on_you", reason: waiting };
   if (live && (live.status === "running" || live.status === "initializing")) {
@@ -87,12 +94,19 @@ export async function loadBoard(
   store: ProjectStore,
   paseo: PaseoTools | null,
 ): Promise<BoardRow[]> {
-  const records = await store.listThreads();
+  const [records, decisions] = await Promise.all([
+    store.listThreads(),
+    listDecisions(store, { status: "open" }).catch(() => []),
+  ]);
+  const openByThread = new Map(decisions.map((decision) => [decision.threadId, decision]));
   return Promise.all(
     records.map(async (record) => {
       const live = record.resolvedAt ? null : await readLive(paseo, record.agentId);
-      const { status, reason } = deriveThreadStatus(record, live);
-      return { record, live, status, reason };
+      const decision = openByThread.get(record.id);
+      const { status, reason } = deriveThreadStatus(record, live, decision);
+      const row: BoardRow = { record, live, status, reason };
+      if (decision) row.decision = decision;
+      return row;
     }),
   );
 }
@@ -102,7 +116,10 @@ function oneLine(text: string, max: number): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
-/** The board as the model sees it at the top of each turn. */
+/**
+ * The board as the model sees it at the top of each turn. Titles, summaries and reasons come from
+ * threads (relay), so they are escaped: a thread cannot close the board and write outside it.
+ */
 export function renderBoard(rows: BoardRow[]): string {
   const open = rows.filter((row) => row.status !== "resolved");
   if (open.length === 0) {
@@ -111,8 +128,9 @@ export function renderBoard(rows: BoardRow[]): string {
   }
   const lines = open.map((row) => {
     const summary = row.record.reported?.summary ?? row.record.lastEvent?.text ?? "";
-    const tail = summary ? ` — ${oneLine(summary, 160)}` : "";
-    return `- [${row.record.id}] ${row.record.title} (${row.record.provider}) · ${row.status} (${row.reason})${tail}`;
+    const tail = summary ? ` — ${quoteRelay(oneLine(summary, 160))}` : "";
+    const decision = row.decision ? ` · open decision ${row.decision.id}` : "";
+    return `- [${row.record.id}] ${escapeXml(row.record.title)} (${row.record.provider}) · ${row.status} (${escapeXml(row.reason)})${decision}${tail}`;
   });
   const resolved = rows.length - open.length;
   if (resolved > 0) lines.push(`(${resolved} resolved thread(s) hidden)`);

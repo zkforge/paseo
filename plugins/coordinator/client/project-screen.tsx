@@ -7,7 +7,7 @@ import type { ProjectSummary, ThreadRow } from "../shared/ui-rpc.js";
 import { BoardPanel } from "./board-panel.js";
 import { ContextPanel } from "./context-panel.js";
 import { FilesPanel } from "./files-panel.js";
-import { useProjectList } from "./data.js";
+import { usePresence, useProjectList } from "./data.js";
 import { NewCoordinator } from "./new-coordinator.js";
 import { STATUS_LABEL, providerLabel, relativeTime, statusColor } from "./status.js";
 import { ThreadView } from "./thread-view.js";
@@ -355,6 +355,7 @@ function ProjectView({
   const [thread, setThread] = useState<ThreadRow | null>(null);
   const [compactTab, setCompactTab] = useState<CompactTab>("coordinator");
   useEffect(() => setThread(null), [project.key]);
+  usePresence(project.key);
   const back = useCallback(() => setThread(null), []);
 
   if (!compact) {

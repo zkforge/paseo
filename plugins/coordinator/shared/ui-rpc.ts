@@ -59,6 +59,8 @@ const threadRowSchema = z.object({
   summary: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** The thread's open decision card, if any. */
+  decisionId: z.string().nullable(),
 });
 export type ThreadRow = z.infer<typeof threadRowSchema>;
 
@@ -189,3 +191,43 @@ export const listChanges = defineRpc({
     z.object({ git: z.literal(false) }),
   ]),
 });
+
+/** The project page is open and visible: the user is here (see server/inbox.ts). */
+export const presencePing = defineRpc({
+  name: "coordinator.presence.ping",
+  input: z.object({ project: z.string() }),
+  output: z.object({ away: z.boolean(), held: z.number() }),
+});
+
+const decisionSchema = z.object({
+  id: z.string(),
+  threadId: z.string(),
+  threadTitle: z.string(),
+  question: z.string(),
+  options: z.array(z.object({ label: z.string(), consequence: z.string() })),
+  recommended: z.number(),
+  reason: z.string().nullable(),
+  status: z.enum(["open", "answered", "withdrawn"]),
+  answer: z
+    .object({ choice: z.number(), by: z.enum(["user", "coordinator"]), at: z.string() })
+    .nullable(),
+});
+export type DecisionCard = z.infer<typeof decisionSchema>;
+
+export const getDecision = defineRpc({
+  name: "coordinator.decision.get",
+  input: z.object({ project: z.string(), id: z.string() }),
+  output: z.object({ decision: decisionSchema.nullable() }),
+});
+
+export const answerDecision = defineRpc({
+  name: "coordinator.decision.answer",
+  input: z.object({ project: z.string(), id: z.string(), choice: z.number().int().min(0) }),
+  output: z.discriminatedUnion("ok", [
+    z.object({ ok: z.literal(true), decision: decisionSchema }),
+    z.object({ ok: z.literal(false), reason: z.string(), decision: decisionSchema.nullable() }),
+  ]),
+});
+
+/** What a show_decision tool call carries, so the client can draw the card. */
+export const DECISION_CARD_TOKEN = /decision-card:([a-zA-Z0-9_-]+)\/(d[a-z0-9]+)/;

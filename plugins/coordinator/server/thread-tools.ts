@@ -1,6 +1,7 @@
 import { defineAgentTool, type AgentToolDefinition } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { THREAD_LABELS } from "./coordinator-tools.js";
+import { createDecision, requestDecisionInput } from "./decisions.js";
 import { ProjectStore, reportedStatusSchema } from "./project-store.js";
 
 /** The names createThreadTools uses; report_status only when the agent is a thread. */
@@ -8,6 +9,7 @@ export const THREAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   "read_memory",
   "update_memory",
   "report_status",
+  "request_decision",
 ]);
 
 /**
@@ -75,6 +77,32 @@ export function createThreadTools(input: {
           }));
           if (!updated) return { text: `Unknown thread ${threadId}`, isError: true };
           return { text: "Recorded." };
+        },
+      }),
+      defineAgentTool({
+        name: "request_decision",
+        description:
+          "Ask the user to choose between 2 to 4 options when the choice changes the goal or cannot be undone. Give each option one sentence on what happens if it is chosen, and recommend one. The user gets a card with buttons; their choice comes back to you as their own message. After calling this, end your turn and do not act on any option.",
+        input: requestDecisionInput,
+        async execute(decision, { agent }) {
+          const record = await store.getThread(threadId);
+          if (!record) return { text: `Unknown thread ${threadId}`, isError: true };
+          const created = await createDecision(store, {
+            ...decision,
+            threadId,
+            threadAgentId: agent.id,
+          });
+          await store.updateThread(threadId, (current) => ({
+            ...current,
+            reported: {
+              status: "needs_input",
+              summary: decision.question,
+              at: new Date().toISOString(),
+            },
+          }));
+          return {
+            text: `Posted decision ${created.id}. End your turn now; the user's choice arrives as a message.`,
+          };
         },
       }),
     );

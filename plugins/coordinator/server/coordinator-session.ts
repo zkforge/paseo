@@ -18,6 +18,8 @@ import {
   withSummary,
 } from "./compaction.js";
 import { parseIncoming, type IncomingMessage } from "./envelope.js";
+import { readDigest } from "./inbox.js";
+import { escapeXml, quoteRelay, strongestTrust, type Trust } from "./trust.js";
 import {
   isText,
   isToolUse,
@@ -116,6 +118,14 @@ export interface CoordinatorSessionOptions {
   keepRecentTurns?: number;
   summaryModel?: string;
   memoryMaxChars?: number;
+  /**
+   * The project's batching inbox. A turn the user's own message starts counts as presence and
+   * takes along any thread events still held, so the user's turn sees everything at once.
+   */
+  inbox?: {
+    touch(): Promise<void>;
+    drain(): Promise<string | null>;
+  };
 }
 
 export interface CompactionEvent {
@@ -124,17 +134,6 @@ export interface CompactionEvent {
   memoryChanged: boolean;
   /** Set when the summary model failed and the transcript was trimmed without a summary. */
   error?: string;
-}
-
-const ATTRIBUTE_ESCAPES: Record<string, string> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-};
-
-function escapeAttribute(value: string): string {
-  return value.replace(/[&<>"]/g, (character) => ATTRIBUTE_ESCAPES[character] ?? character);
 }
 
 /**
@@ -162,6 +161,8 @@ export class CoordinatorSession {
   state: ConversationState;
   model: string;
   mode: CoordinatorMode;
+  /** The strongest trust among the messages that started the current turn. */
+  turnTrust: Trust = "relay";
   private readonly options: CoordinatorSessionOptions;
 
   constructor(options: CoordinatorSessionOptions, state: ConversationState) {
@@ -187,6 +188,7 @@ export class CoordinatorSession {
       cwd: this.options.cwd,
       mode: this.mode,
       userMessages: new Map(this.state.userMessages),
+      turnTrust: this.turnTrust,
     };
   }
 
@@ -206,6 +208,12 @@ export class CoordinatorSession {
     return record.id;
   }
 
+  /**
+   * The turn's incoming messages, each tagged with its trust. The user's words go in as they are;
+   * everything else is escaped, so no text a thread wrote can open or close a message here. A
+   * digest the plugin signed is already escaped and keeps its structure; anything that only looks
+   * like one is quoted like any other relay text.
+   */
   private async renderIncoming(messages: IncomingMessage[]): Promise<string> {
     const parts: string[] = [];
     for (const message of messages) {
@@ -216,16 +224,17 @@ export class CoordinatorSession {
         continue;
       }
       const threadId = await this.applyNotification(message);
+      const digest = message.trust === "relay" ? readDigest(message.text) : null;
       const attributes = [
-        `trust="relay"`,
-        `kind="${escapeAttribute(message.kind)}"`,
-        message.event ? `event="${escapeAttribute(message.event)}"` : "",
+        `trust="${message.trust}"`,
+        `kind="${escapeXml(digest ? "digest" : message.kind)}"`,
+        message.event ? `event="${escapeXml(message.event)}"` : "",
         threadId ? `thread="${threadId}"` : "",
-        message.sourceAgentTitle ? `from="${escapeAttribute(message.sourceAgentTitle)}"` : "",
+        message.sourceAgentTitle ? `from="${escapeXml(message.sourceAgentTitle)}"` : "",
       ]
         .filter(Boolean)
         .join(" ");
-      parts.push(`<message ${attributes}>\n${message.text}\n</message>`);
+      parts.push(`<message ${attributes}>\n${digest ?? quoteRelay(message.text)}\n</message>`);
     }
     return parts.join("\n\n");
   }
@@ -383,7 +392,14 @@ export class CoordinatorSession {
       });
     }
     await this.refreshSummary();
-    const incoming = await this.renderIncoming(parseIncoming(input.promptText));
+    const parsed = parseIncoming(input.promptText);
+    this.turnTrust = strongestTrust(parsed.map((message) => message.trust));
+    let incoming = await this.renderIncoming(parsed);
+    if (this.turnTrust === "principal" && this.options.inbox) {
+      await this.options.inbox.touch().catch(() => undefined);
+      const held = await this.options.inbox.drain().catch(() => null);
+      if (held) incoming += `\n\n<message trust="relay" kind="digest">\n${held}\n</message>`;
+    }
     const context = await this.renderContext();
     this.state.messages.push({
       role: "user",
